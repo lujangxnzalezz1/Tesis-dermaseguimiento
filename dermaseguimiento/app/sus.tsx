@@ -35,7 +35,7 @@ export default function SusScreen() {
   };
 
   return (
-    <Pantalla>
+    <Pantalla decorada>
       <Titulo>Encuesta de usabilidad</Titulo>
       <Text style={{ color: COLOR.textoSuave, marginBottom: 12 }}>1 = Totalmente en desacuerdo · 5 = Totalmente de acuerdo</Text>
       {error && <Aviso tipo="error" texto={error} />}

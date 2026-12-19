@@ -2,7 +2,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { ActivityIndicator, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { Aviso, Boton, BotonIcono, Campo, Casilla, COLOR, Confirmar, Iniciales, Pantalla, Pildora, Subtitulo, Tarjeta, Titulo, FUENTE } from '../components/ui';
+import { Aviso, Boton, BotonIcono, Campo, Casilla, COLOR, Confirmar, Iniciales, Pantalla, Pildora, Puntito, Subtitulo, Tarjeta, Titulo, FUENTE } from '../components/ui';
 import { api, cerrarSesion, mensaje } from '../lib/api';
 import { vincularUsuarioPush } from '../lib/push';
 import { CampoFecha, haceAniosTexto, hoyTexto } from '../components/CampoFecha';
@@ -224,16 +224,16 @@ export default function PacientesScreen() {
   const vencida = susc && !susc.funciones_avanzadas;
 
   return (
-    <Pantalla>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
-        <View style={{ flex: 1 }}>
-          <Text style={{ fontFamily: FUENTE.texto, fontSize: 14, color: COLOR.textoSuave }}>Hola,</Text>
-          <Text style={{ fontFamily: FUENTE.titulo, fontSize: 26, color: COLOR.texto, letterSpacing: -0.3 }} numberOfLines={1}>{perfil?.nombre ?? ' '}</Text>
-        </View>
+    <Pantalla decorada>
+      <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginBottom: 6 }}>
         <BotonIcono icono="card-outline" etiqueta={noLeidas ? `Suscripción, ${noLeidas} avisos` : 'Suscripción'} marca={noLeidas > 0} onPress={() => router.push('/suscripcion')} />
         <BotonIcono icono="person-circle-outline" etiqueta="Mi cuenta" onPress={() => router.push('/cuenta')} />
         {perfil?.rol === 'admin' && <BotonIcono icono="settings-outline" etiqueta="Administración" onPress={() => router.push('/admin')} />}
         <BotonIcono icono="log-out-outline" etiqueta="Cerrar sesión" onPress={cerrarSesion} />
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+        <Text style={{ flex: 1, fontFamily: FUENTE.display, fontSize: 30, lineHeight: 32, color: COLOR.texto, letterSpacing: -0.8 }}>¡Hola,{'\n'}{perfil?.nombre ?? ' '}!</Text>
+        <Puntito tam={76} />
       </View>
       {susc?.dias_restantes != null && susc.estado !== 'vencida' && susc.plan.periodicidad !== 'gratuito' && (
         <Text style={{ color: COLOR.textoSuave, marginBottom: 4 }}>
@@ -250,7 +250,7 @@ export default function PacientesScreen() {
             <Titulo>Pacientes</Titulo>
             <Boton texto="Nuevo" icono="person-add-outline" onPress={abrirNuevo} estilo={{ minHeight: 44, paddingVertical: 10, marginBottom: 8 }} />
           </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: COLOR.tarjeta, borderRadius: 18, paddingLeft: 16, paddingRight: 6, marginBottom: 8 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: COLOR.tarjeta, borderRadius: 18, borderWidth: 1, borderColor: COLOR.bordeCampo, paddingLeft: 16, paddingRight: 6, marginBottom: 8 }}>
             <Ionicons name="search" size={20} color={COLOR.textoSuave} />
             <TextInput value={q} onChangeText={setQ} onSubmitEditing={() => cargarLista(1)} returnKeyType="search" maxLength={80}
               placeholder="Buscar por nombre, apellido o cédula" placeholderTextColor="#8A968F" accessibilityLabel="Buscar por cédula, nombre o apellido"
@@ -292,7 +292,7 @@ export default function PacientesScreen() {
                   {!p.activo
                     ? <Pildora texto="Dado de baja" icono="archive-outline" fondo="#FDECEA" color={COLOR.error} />
                     : p.tiene_consentimiento
-                      ? <Pildora texto="Consentimiento vigente" icono="checkmark" />
+                      ? <Pildora texto="Consentimiento vigente" icono="checkmark" fondo={COLOR.lima} color={COLOR.primarioOscuro} />
                       : <Pildora texto="Sin consentimiento" icono="alert" fondo="#F8EBDD" color={COLOR.aviso} />}
                   {!p.activo && p.motivo_eliminacion ? (
                     <Text style={{ fontSize: 13, fontFamily: FUENTE.texto, color: COLOR.textoSuave }}>Baja: {p.motivo_eliminacion}</Text>

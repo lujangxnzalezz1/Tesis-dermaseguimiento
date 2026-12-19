@@ -26,7 +26,7 @@ export default function RecuperarScreen() {
   };
 
   return (
-    <Pantalla>
+    <Pantalla decorada>
       <Titulo>Recuperar contraseña</Titulo>
       <Text style={{ color: COLOR.textoSuave, marginBottom: 16 }}>
         Te enviamos por correo un enlace de un solo uso, válido por pocos minutos, para elegir una contraseña nueva.

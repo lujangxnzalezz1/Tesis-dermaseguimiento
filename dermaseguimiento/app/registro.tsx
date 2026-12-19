@@ -46,7 +46,7 @@ export default function RegistroScreen() {
   };
 
   return (
-    <Pantalla>
+    <Pantalla decorada>
       <Titulo>Crear cuenta</Titulo>
       {error && <Aviso tipo="error" texto={error} />}
       <Campo etiqueta="Nombre completo" value={nombre} onChangeText={setNombre} maxLength={100} autoComplete="name" />

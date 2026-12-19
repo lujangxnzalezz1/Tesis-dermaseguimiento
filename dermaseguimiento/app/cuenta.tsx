@@ -58,7 +58,7 @@ export default function CuentaScreen() {
   };
 
   return (
-    <Pantalla>
+    <Pantalla decorada>
       <Titulo>Mi cuenta</Titulo>
       {perfil && <Tarjeta><Text style={{ fontFamily: FUENTE.textoFuerte }}>{perfil.nombre}</Text><Text>{perfil.email}</Text><Text>Perfil: {perfil.rol}</Text></Tarjeta>}
       {perfil?.password_vencida && (

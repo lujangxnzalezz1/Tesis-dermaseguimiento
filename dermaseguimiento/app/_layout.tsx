@@ -1,6 +1,6 @@
 import { COLOR, FUENTE } from '../components/ui';
-import { Figtree_400Regular, Figtree_500Medium, Figtree_600SemiBold } from '@expo-google-fonts/figtree';
-import { Outfit_600SemiBold, Outfit_700Bold } from '@expo-google-fonts/outfit';
+import { BricolageGrotesque_800ExtraBold } from '@expo-google-fonts/bricolage-grotesque';
+import { Manrope_400Regular, Manrope_500Medium, Manrope_600SemiBold, Manrope_700Bold, Manrope_800ExtraBold } from '@expo-google-fonts/manrope';
 import { useFonts } from 'expo-font';
 import { router, Stack, useRootNavigationState, useSegments } from 'expo-router';
 import { useEffect, useState } from 'react';
@@ -16,7 +16,9 @@ const RUTAS_SOLO_ADMIN = new Set(['admin']);
 
 export default function RootLayout() {
   const [listo, setListo] = useState(false);
-  const [fuentes] = useFonts({ Outfit_600SemiBold, Outfit_700Bold, Figtree_400Regular, Figtree_500Medium, Figtree_600SemiBold });
+  const [fuentes] = useFonts({
+    BricolageGrotesque_800ExtraBold, Manrope_400Regular, Manrope_500Medium, Manrope_600SemiBold, Manrope_700Bold, Manrope_800ExtraBold,
+  });
   const segmentos = useSegments();
   const navegacion = useRootNavigationState();
 
@@ -38,7 +40,7 @@ export default function RootLayout() {
   if (!listo || !fuentes) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: COLOR.fondo }}>
-        <ActivityIndicator size="large" color="#1D3D47" />
+        <ActivityIndicator size="large" color={COLOR.primario} />
       </View>
     );
   }

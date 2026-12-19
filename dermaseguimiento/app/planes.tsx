@@ -25,7 +25,7 @@ export default function PlanesScreen() {
   if (!planes && !error) return <Pantalla><ActivityIndicator size="large" color={COLOR.primario} /></Pantalla>;
 
   return (
-    <Pantalla>
+    <Pantalla decorada>
       <Titulo>Planes</Titulo>
       {error && <Aviso tipo="error" texto={error} />}
       {diasPrueba > 0 && !conSesion && (

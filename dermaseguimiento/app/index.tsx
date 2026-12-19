@@ -1,9 +1,8 @@
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Ionicons } from '@expo/vector-icons';
 import { Text, View } from 'react-native';
 import { MSG_FALTA_CAPTCHA, useCaptcha } from '../components/Captcha';
-import { Aviso, Boton, Campo, COLOR, FUENTE, Pantalla, PieLegal, Tarjeta } from '../components/ui';
+import { Aviso, Boton, Campo, COLOR, FUENTE, Pantalla, PieLegal, Puntito, Tarjeta } from '../components/ui';
 import { api, mensaje } from '../lib/api';
 import { guardarToken, obtenerToken } from '../lib/auth';
 import { EMAIL_RE } from '../lib/politica';
@@ -60,15 +59,11 @@ export default function LoginScreen() {
   };
 
   return (
-    <Pantalla>
-      <View style={{ position: 'absolute', top: -120, right: -110, width: 320, height: 320, borderRadius: 160, backgroundColor: COLOR.suave }} />
-      <View style={{ position: 'absolute', top: 110, right: 30, width: 64, height: 64, borderRadius: 32, borderWidth: 2, borderColor: COLOR.dorado }} />
-      <View style={{ height: 36 }} />
-      <View style={{ width: 64, height: 64, borderRadius: 22, backgroundColor: COLOR.primario, alignItems: 'center', justifyContent: 'center', marginBottom: 18 }}>
-        <Ionicons name="happy-outline" size={34} color={COLOR.fondo} />
-      </View>
-      <Text style={{ fontFamily: FUENTE.titulo, fontSize: 32, lineHeight: 37, color: COLOR.texto, letterSpacing: -0.5 }}>Seguimiento de la piel,{'\n'}consulta a consulta</Text>
-      <Text style={{ fontFamily: FUENTE.texto, fontSize: 15, lineHeight: 22, color: COLOR.textoSuave, marginTop: 8, marginBottom: 22 }}>
+    <Pantalla decorada>
+      <View style={{ height: 28 }} />
+      <View style={{ alignItems: 'center', marginBottom: 10 }}><Puntito tam={112} /></View>
+      <Text style={{ fontFamily: FUENTE.display, fontSize: 30, lineHeight: 33, color: COLOR.texto, letterSpacing: -0.8, textAlign: 'center' }}>Seguimiento de la piel,{'\n'}consulta a consulta</Text>
+      <Text style={{ fontFamily: FUENTE.texto, fontSize: 15, lineHeight: 22, color: COLOR.textoSuave, marginTop: 8, marginBottom: 22, textAlign: 'center' }}>
         Compará fotos de tus pacientes alineadas automáticamente y entregá informes claros.
       </Text>
       {error && <Aviso tipo="error" texto={error} />}

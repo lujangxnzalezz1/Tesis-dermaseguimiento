@@ -113,7 +113,7 @@ export default function SuscripcionScreen() {
   const puedeCancelar = susc && susc.plan.periodicidad !== 'gratuito' && ['prueba', 'activa'].includes(susc.estado) && !susc.es_prueba;
 
   return (
-    <Pantalla>
+    <Pantalla decorada>
       <Titulo>Suscripción</Titulo>
       {error && <Aviso tipo="error" texto={error} />}
       {info && <Aviso tipo="ok" texto={info} />}

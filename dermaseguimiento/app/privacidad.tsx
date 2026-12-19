@@ -29,7 +29,7 @@ export default function PrivacidadScreen() {
   };
 
   return (
-    <Pantalla>
+    <Pantalla decorada>
       {error && <Aviso tipo="error" texto={error} />}
       {!politica && !error && <ActivityIndicator size="large" color="#1D3D47" />}
       {politica && (

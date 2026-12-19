@@ -3,6 +3,7 @@ import { ComponentProps, ReactNode, useEffect, useMemo, useRef, useState } from 
 import {
   ActivityIndicator,
   Image,
+  ImageBackground,
   LayoutChangeEvent,
   Modal,
   PanResponder,
@@ -17,29 +18,69 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
-import Svg, { Circle, Line, Polygon, Polyline } from 'react-native-svg';
+import Svg, { Circle, Ellipse, Line, Path, Polygon, Polyline } from 'react-native-svg';
 import { API_URL, obtenerToken } from '../lib/auth';
 
-/** Paleta verde y crema (diseño aprobado en el canvas «DermaSeguimiento — Interfaz»). */
+/** Paleta crema con verde solo en las acciones; lima y durazno para etiquetas, nunca junto a las fotos de piel. */
 export const COLOR = {
-  primario: '#2E6B4F', primarioOscuro: '#1F4A36', fondo: '#F7F2E7', tarjeta: '#FFFDF8', suave: '#E3EEE7', arena: '#EFE6D2',
-  dorado: '#C9B280', texto: '#1F3A2F', textoSuave: '#4E5F57', borde: '#DCE5DF',
+  primario: '#2E6B4F', primarioOscuro: '#1F4A36', fondo: '#FBF5E6', tarjeta: '#FFFFFF', suave: '#E3EEE7', arena: '#EFE6D2',
+  dorado: '#C9B280', texto: '#173A2A', textoSuave: '#5D6E64', borde: '#EFE8D8', bordeCampo: '#E6E0D0',
+  lima: '#DDEFA8', durazno: '#FDE2C9', amarillo: '#FFF0C9', puntito: '#6FBF8F', nube: '#F3E8CF',
   error: '#B3261E', ok: '#2E7D32', aviso: '#A3571B',
 };
-/** Tipografías: Outfit para títulos y cifras, Figtree para el texto (se cargan en app/_layout.tsx). */
+/** Tipografías: Bricolage Grotesque para los títulos grandes y Manrope para el resto (se cargan en app/_layout.tsx). */
 export const FUENTE = {
-  titulo: 'Outfit_600SemiBold', tituloFuerte: 'Outfit_700Bold', texto: 'Figtree_400Regular', textoMedio: 'Figtree_500Medium', textoFuerte: 'Figtree_600SemiBold',
+  display: 'BricolageGrotesque_800ExtraBold', titulo: 'Manrope_700Bold', tituloFuerte: 'Manrope_800ExtraBold',
+  texto: 'Manrope_400Regular', textoMedio: 'Manrope_500Medium', textoFuerte: 'Manrope_600SemiBold',
 };
-export const SOMBRA = { shadowColor: '#2E6B4F', shadowOpacity: 0.08, shadowRadius: 18, shadowOffset: { width: 0, height: 8 }, elevation: 2 };
+export const SOMBRA = { shadowColor: '#173A2A', shadowOpacity: 0.07, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 2 };
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
-/** Contenedor con desplazamiento y ancho máximo: se ve bien en celular, tableta y web (diseño adaptable). */
-export function Pantalla({ children }: { children: ReactNode }) {
+/** Contenedor con desplazamiento y ancho máximo: se ve bien en celular, tableta y web (diseño adaptable).
+ *  `decorada` suma la forma de Puntito y el grano de papel al fondo: solo en pantallas sin fotos de piel,
+ *  para que nada altere cómo se percibe el color en la captura, el comparador y el historial. */
+export function Pantalla({ children, decorada }: { children: ReactNode; decorada?: boolean }) {
   return (
-    <ScrollView contentContainerStyle={estilos.scroll} keyboardShouldPersistTaps="handled">
-      <View style={estilos.columna}>{children}</View>
-    </ScrollView>
+    <View style={{ flex: 1, backgroundColor: COLOR.fondo }}>
+      {decorada && <FondoDecorado />}
+      <ScrollView contentContainerStyle={[estilos.scroll, decorada && { backgroundColor: 'transparent' }]} keyboardShouldPersistTaps="handled">
+        <View style={estilos.columna}>{children}</View>
+      </ScrollView>
+    </View>
+  );
+}
+
+// Los seis círculos que forman la flor de Puntito (viewBox 120 × 120)
+const PETALOS: [number, number, number][] = [[60, 30, 27], [89, 50, 27], [78, 84, 27], [42, 84, 27], [31, 50, 27], [60, 60, 32]];
+
+function FondoDecorado() {
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      <Svg width={300} height={300} viewBox="0 0 120 120" style={{ position: 'absolute', top: -70, right: -90 }}>
+        {PETALOS.map(([cx, cy, r], i) => <Circle key={i} cx={cx} cy={cy} r={r} fill={COLOR.nube} />)}
+      </Svg>
+      {/* En web «repeat» no se aplica: la textura de 512 px se estira para cubrir toda la pantalla */}
+      <ImageBackground source={require('../assets/images/grano.png')} resizeMode={Platform.OS === 'web' ? 'stretch' : 'repeat'} style={[StyleSheet.absoluteFill, { width: '100%', height: '100%' }]} imageStyle={{ opacity: 0.5 }} />
+    </View>
+  );
+}
+
+/** Puntito, la mascota: sus dos ojos y la nariz son los tres puntos que usa la alineación (133, 362 y 1).
+ *  Va solo en pantallas sin fotos de piel. */
+export function Puntito({ tam = 72 }: { tam?: number }) {
+  return (
+    <Svg width={tam} height={tam} viewBox="0 0 120 120" accessibilityLabel="Puntito, la mascota de DermaSeguimiento">
+      {PETALOS.map(([cx, cy, r], i) => <Circle key={i} cx={cx} cy={cy} r={r} fill={COLOR.puntito} />)}
+      <Ellipse cx={46} cy={54} rx={13} ry={14} fill="#fff" stroke="#14201A" strokeWidth={3.5} />
+      <Ellipse cx={76} cy={54} rx={13} ry={14} fill="#fff" stroke="#14201A" strokeWidth={3.5} />
+      <Circle cx={51} cy={56} r={6} fill="#14201A" />
+      <Circle cx={81} cy={56} r={6} fill="#14201A" />
+      <Circle cx={61} cy={72} r={3} fill="#14201A" />
+      <Path d="M52 82 Q61 90 70 82" fill="none" stroke="#14201A" strokeWidth={3.5} strokeLinecap="round" />
+      <Ellipse cx={35} cy={74} rx={6} ry={4} fill="#F6A9C1" />
+      <Ellipse cx={88} cy={74} rx={6} ry={4} fill="#F6A9C1" />
+    </Svg>
   );
 }
 
@@ -53,7 +94,7 @@ export function Boton({
   const sec = variante === 'secundario';
   const txt = variante === 'texto';
   const claro = variante === 'claro'; // botón crema sobre fondo verde
-  const fondo = variante === 'peligro' ? COLOR.error : claro ? COLOR.fondo : sec || txt ? 'transparent' : COLOR.primario;
+  const fondo = variante === 'peligro' ? COLOR.error : claro ? COLOR.fondo : sec ? COLOR.tarjeta : txt ? 'transparent' : COLOR.primario;
   const color = sec || txt || claro ? COLOR.primario : COLOR.tarjeta;
   return (
     <TouchableOpacity
@@ -61,7 +102,7 @@ export function Boton({
       accessibilityLabel={texto}
       onPress={onPress}
       disabled={cargando || deshabilitado}
-      style={[estilos.boton, { backgroundColor: fondo, borderWidth: sec ? 1.5 : 0, borderColor: '#C8D8CF', opacity: cargando || deshabilitado ? 0.6 : 1 }, txt && { paddingVertical: 8, minHeight: 44 }, estilo]}
+      style={[estilos.boton, { backgroundColor: fondo, borderWidth: sec ? 1 : 0, borderColor: COLOR.bordeCampo, opacity: cargando || deshabilitado ? 0.6 : 1 }, txt && { paddingVertical: 8, minHeight: 44 }, estilo]}
     >
       {cargando ? (
         <ActivityIndicator color={color} />
@@ -242,15 +283,15 @@ export const estilos = StyleSheet.create({
   columna: { width: '100%', maxWidth: 640, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 40 },
   boton: { borderRadius: 18, paddingVertical: 14, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center', minHeight: 52 },
   filaBoton: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  textoBoton: { fontSize: 16, fontFamily: FUENTE.titulo },
-  etiqueta: { fontSize: 13, color: '#3B4A43', marginBottom: 6, fontFamily: FUENTE.textoFuerte },
-  input: { borderWidth: 1.5, borderColor: COLOR.borde, borderRadius: 16, paddingHorizontal: 16, paddingVertical: 13, fontSize: 16, backgroundColor: COLOR.tarjeta, color: COLOR.texto, fontFamily: FUENTE.texto },
+  textoBoton: { fontSize: 16, fontFamily: FUENTE.tituloFuerte },
+  etiqueta: { fontSize: 13, color: COLOR.textoSuave, marginBottom: 6, fontFamily: FUENTE.titulo },
+  input: { borderWidth: 1, borderColor: COLOR.bordeCampo, borderRadius: 16, paddingHorizontal: 16, paddingVertical: 13, minHeight: 50, fontSize: 16, backgroundColor: COLOR.tarjeta, color: COLOR.texto, fontFamily: FUENTE.texto },
   ayuda: { fontSize: 12, color: COLOR.textoSuave, marginTop: 4, fontFamily: FUENTE.texto },
   error: { fontSize: 13, color: COLOR.error, marginTop: 4, fontFamily: FUENTE.textoMedio },
-  tarjeta: { padding: 18, borderRadius: 24, marginVertical: 8, ...SOMBRA },
+  tarjeta: { padding: 18, borderRadius: 24, marginVertical: 8, borderWidth: 1, borderColor: COLOR.borde, ...SOMBRA },
   aviso: { flexDirection: 'row', gap: 10, padding: 14, borderRadius: 18, marginVertical: 6, alignItems: 'center' },
-  titulo: { fontSize: 28, fontFamily: FUENTE.titulo, color: COLOR.texto, marginBottom: 8, letterSpacing: -0.4 },
-  subtitulo: { fontSize: 18, fontFamily: FUENTE.titulo, color: COLOR.texto, marginBottom: 8, marginTop: 10 },
+  titulo: { fontSize: 32, lineHeight: 34, fontFamily: FUENTE.display, color: COLOR.texto, marginBottom: 10, letterSpacing: -0.8 },
+  subtitulo: { fontSize: 22, lineHeight: 26, fontFamily: FUENTE.display, color: COLOR.texto, marginBottom: 8, marginTop: 12, letterSpacing: -0.5 },
   fondoModal: { flex: 1, backgroundColor: '#1F3A2F88', justifyContent: 'center', padding: 20 },
   modal: { backgroundColor: COLOR.tarjeta, borderRadius: 28, padding: 22, width: '100%', maxWidth: 480, alignSelf: 'center' },
   imagen: { width: '100%', height: 240, borderRadius: 20, backgroundColor: COLOR.arena, marginTop: 10 },

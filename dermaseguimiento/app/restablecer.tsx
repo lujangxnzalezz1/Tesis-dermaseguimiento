@@ -35,7 +35,7 @@ export default function RestablecerScreen() {
   };
 
   return (
-    <Pantalla>
+    <Pantalla decorada>
       <Titulo>Elegí tu nueva contraseña</Titulo>
       {error && <Aviso tipo="error" texto={error} />}
       <Campo etiqueta="Código del enlace" value={token} onChangeText={setToken} autoCapitalize="none" autoCorrect={false}
