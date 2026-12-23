@@ -3,9 +3,9 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { ComponentProps, ReactNode } from 'react';
-import { Image, Platform, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Platform, Text, View } from 'react-native';
 import { avisar, elegirOrigenFoto } from '../lib/dialogo';
-import { Aparecer, Aviso, Boton, BotonInforme, ImagenProtegida, Iniciales, Pantalla, Pildora, HojaPlan, SOMBRA, COLOR, FUENTE } from '../components/ui';
+import { Aparecer, Aviso, Boton, BotonInforme, ImagenProtegida, Iniciales, Pantalla, Pildora, HojaInferior, HojaPlan, SOMBRA, COLOR, FUENTE } from '../components/ui';
 import { AnalisisSeguimiento } from '../components/analisis';
 import { api, fechaCorta, mensaje } from '../lib/api';
 import { tomarFotoPendiente } from '../lib/capturaStore';
@@ -39,6 +39,16 @@ function Hueco({ children }: { children?: ReactNode }) {
   );
 }
 type Imagen = { uri: string; nombre: string; tipo: string } | null;
+type Control = { codigo: string; nivel: 'ok' | 'aviso' | 'error'; mensaje: string };
+
+function Revisando() {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 8 }}>
+      <ActivityIndicator color={COLOR.primario} />
+      <Text style={{ fontFamily: FUENTE.textoMedio, color: COLOR.textoSuave }}>Revisando la foto…</Text>
+    </View>
+  );
+}
 
 function extraer(resultado: ImagePicker.ImagePickerResult): { imagen: Imagen; error?: string } {
   if (resultado.canceled || !resultado.assets?.length) return { imagen: null };
@@ -79,6 +89,9 @@ export default function ProcesamientoScreen() {
   const [error, setError] = useState<string | null>(null);
   const [sinPlan, setSinPlan] = useState(false);
   const [hojaPlan, setHojaPlan] = useState(false);
+  const [revisando, setRevisando] = useState<'referencia' | 'nueva' | null>(null);
+  const [rechazo, setRechazo] = useState<{ destino: 'referencia' | 'nueva'; controles: Control[] } | null>(null);
+  const destinoRechazo = rechazo?.destino ?? 'nueva';
   const [res, setRes] = useState<any>(null);
   const [base, setBase] = useState<{ url: string; fecha: string } | null>(null);
 
@@ -104,11 +117,22 @@ export default function ProcesamientoScreen() {
   const conGuia = (destino: 'referencia' | 'nueva') =>
     router.push({ pathname: '/captura', params: { pacienteId, destino } });
 
-  const pedir = (poner: (i: Imagen) => void) =>
+  // La foto de la galería pasa por los mismos controles de calidad que la cámara guiada:
+  // si no sirve para comparar, no se acepta y se explica qué corregir.
+  const pedir = (destino: 'referencia' | 'nueva') =>
     elegirOrigenFoto(async (origen) => {
       const r = await elegir(origen);
-      if (r.error) setError(r.error);
-      else if (r.imagen) { setError(null); poner(r.imagen); }
+      if (r.error) return setError(r.error);
+      if (!r.imagen) return;
+      setError(null); setRevisando(destino);
+      const fd = new FormData();
+      await adjuntar(fd, 'imagen', r.imagen);
+      if (destino === 'nueva') fd.append('paciente_id', pacienteId);
+      const v = await api('/verificar-captura', { method: 'POST', multipart: fd });
+      setRevisando(null);
+      if (!v.ok) return setError(mensaje(v, 'No pudimos revisar la foto. Intentá de nuevo.'));
+      if (!v.data.apta) return setRechazo({ destino, controles: v.data.controles.filter((c: Control) => c.nivel === 'error') });
+      (destino === 'referencia' ? setRef : setNueva)(r.imagen);
     });
 
   const procesar = async () => {
@@ -142,6 +166,25 @@ export default function ProcesamientoScreen() {
         </View>
       </View>
       {error && <Aviso tipo="error" texto={error} />}
+      <HojaInferior visible={!!rechazo} onCerrar={() => setRechazo(null)}>
+        <View style={{ alignItems: 'center' }}>
+          <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: '#F9E3E1', alignItems: 'center', justifyContent: 'center', marginBottom: 14 }}>
+            <Ionicons name="close" size={30} color={COLOR.error} />
+          </View>
+          <Text style={{ fontFamily: FUENTE.titulo, fontSize: 20, color: COLOR.texto, textAlign: 'center' }}>Esta foto no sirve para comparar</Text>
+          <Text style={{ fontFamily: FUENTE.texto, fontSize: 15, color: COLOR.textoSuave, textAlign: 'center', marginTop: 6, marginBottom: 12 }}>No la agregamos. Corregí esto y elegí o tomá otra:</Text>
+        </View>
+        {(rechazo?.controles ?? []).map((c) => (
+          <View key={c.codigo} style={{ flexDirection: 'row', gap: 10, paddingVertical: 8, borderTopWidth: 1, borderTopColor: COLOR.borde }}>
+            <Ionicons name="close-circle" size={20} color={COLOR.error} />
+            <Text style={{ flex: 1, fontFamily: FUENTE.texto, lineHeight: 20, color: COLOR.texto }}>{c.mensaje}</Text>
+          </View>
+        ))}
+        <Boton texto="Tomar con la cámara guiada" icono="scan-outline" estilo={{ marginTop: 14 }}
+          onPress={() => { setRechazo(null); conGuia(destinoRechazo); }} />
+        <Boton texto="Elegir otra de la galería" icono="image-outline" variante="texto"
+          onPress={() => { setRechazo(null); setTimeout(() => pedir(destinoRechazo), 300); }} />
+      </HojaInferior>
       <HojaPlan visible={hojaPlan} titulo="Tu plan no incluye el análisis de fotos"
         mensaje="Tus pacientes y fotos siguen guardados. Para analizar y comparar, renová o elegí un plan Premium." onCerrar={() => setHojaPlan(false)} />
       {sinPlan && <Boton texto="Ver planes y suscripción" icono="card-outline" onPress={() => router.push('/suscripcion')} />}
@@ -151,13 +194,15 @@ export default function ProcesamientoScreen() {
           <>
             <Pildora texto={`Primera consulta · ${fechaCorta(base.fecha)}`} icono="time-outline" />
             <ImagenProtegida url={base.url} />
-            <Boton texto="Usar otra foto" icono="swap-horizontal" variante="texto" onPress={() => pedir(setRef)} />
+            <Boton texto="Usar otra foto" icono="swap-horizontal" variante="texto" onPress={() => pedir('referencia')} />
+            {revisando === 'referencia' && <Revisando />}
           </>
         ) : (
           <>
             <Hueco>{ref && <Image source={{ uri: ref.uri }} style={{ width: '100%', height: 240, borderRadius: 20, backgroundColor: COLOR.arena }} resizeMode="contain" />}</Hueco>
             <Boton texto={ref ? 'Cambiar con la cámara guiada' : 'Tomar con la cámara guiada'} icono="scan-outline" estilo={{ marginTop: 10 }} onPress={() => conGuia('referencia')} />
-            <Boton texto="Elegir de la galería" icono="image-outline" variante="texto" onPress={() => pedir(setRef)} />
+            <Boton texto="Elegir de la galería" icono="image-outline" variante="texto" onPress={() => pedir('referencia')} />
+            {revisando === 'referencia' && <Revisando />}
           </>
         )}
       </Paso>
@@ -165,7 +210,8 @@ export default function ProcesamientoScreen() {
       <Paso numero={2} titulo="Foto de hoy" icono="camera-outline" listo={!!nueva}>
         <Hueco>{nueva && <Image source={{ uri: nueva.uri }} style={{ width: '100%', height: 240, borderRadius: 20, backgroundColor: COLOR.arena }} resizeMode="contain" />}</Hueco>
         <Boton texto={nueva ? 'Repetir con la cámara guiada' : 'Tomar con la cámara guiada'} icono="scan-outline" estilo={{ marginTop: 10 }} onPress={() => conGuia('nueva')} />
-        <Boton texto="Elegir de la galería" icono="image-outline" variante="texto" onPress={() => pedir(setNueva)} />
+        <Boton texto="Elegir de la galería" icono="image-outline" variante="texto" onPress={() => pedir('nueva')} />
+        {revisando === 'nueva' && <Revisando />}
       </Paso>
 
       <Boton texto={procesando ? 'Alineando y analizando…' : 'Analizar las fotos'} icono="sparkles-outline" estilo={{ marginTop: 18 }} onPress={procesar} cargando={procesando} />
