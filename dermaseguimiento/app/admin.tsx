@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Text, TouchableOpacity, View } from 'react-native';
-import { Aviso, Boton, Campo, Casilla, COLOR, Confirmar, Pantalla, Subtitulo, Tarjeta, Titulo, FUENTE, Toast } from '../components/ui';
+import { Aviso, Boton, BotonDescarga, Campo, Casilla, COLOR, Confirmar, Pantalla, Subtitulo, Tarjeta, Titulo, FUENTE, Toast } from '../components/ui';
 import { api, fechaCorta, formatoMonto, mensaje } from '../lib/api';
 import { CampoFecha, hoyTexto } from '../components/CampoFecha';
 import AdminSeguridad from '../components/AdminSeguridad';
 import { router } from 'expo-router';
 
-type Seccion = 'usuarios' | 'suscripciones' | 'comprobantes' | 'pacientes' | 'auditoria' | 'correo' | 'seguridad';
+type Seccion = 'usuarios' | 'suscripciones' | 'comprobantes' | 'pacientes' | 'auditoria' | 'sus' | 'correo' | 'seguridad';
 const SECCIONES: { id: Seccion; texto: string }[] = [
   { id: 'usuarios', texto: 'Usuarios' }, { id: 'suscripciones', texto: 'Suscripciones' },
   { id: 'comprobantes', texto: 'Comprobantes' }, { id: 'pacientes', texto: 'Pacientes dados de baja' },
-  { id: 'auditoria', texto: 'Auditoría' }, { id: 'correo', texto: 'Correo' }, { id: 'seguridad', texto: 'Seguridad' },
+  { id: 'auditoria', texto: 'Auditoría' }, { id: 'sus', texto: 'Usabilidad (SUS)' }, { id: 'correo', texto: 'Correo' }, { id: 'seguridad', texto: 'Seguridad' },
 ];
 const TAM = 20;
 
@@ -53,6 +53,7 @@ export default function AdminScreen() {
       {seccion === 'comprobantes' && <Comprobantes />}
       {seccion === 'pacientes' && <PacientesBaja />}
       {seccion === 'auditoria' && <Auditoria />}
+      {seccion === 'sus' && <ResultadosSUS />}
       {seccion === 'correo' && <><Correo /><PlantillasCorreo /></>}
     </Pantalla>
   );
@@ -65,7 +66,7 @@ function Usuarios() {
   const [pagina, setPagina] = useState(1);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
-  const [accion, setAccion] = useState<{ u: any; tipo: 'inactivar' | 'reactivar' } | null>(null);
+  const [accion, setAccion] = useState<{ u: any; tipo: 'inactivar' | 'reactivar' | 'rol' } | null>(null);
 
   const cargar = useCallback(async (p = 1) => {
     setError(null);
@@ -76,8 +77,11 @@ function Usuarios() {
   useEffect(() => { cargar(1); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ejecutar = async (motivo: string) => {
-    const { u, tipo } = accion!; setAccion(null);
-    const r = await api(`/admin/usuarios/${u.id}/${tipo}`, { method: 'POST', json: { motivo: motivo || null, confirmar: true } });
+    if (!accion) return;
+    const { u, tipo } = accion; setAccion(null);
+    const r = tipo === 'rol'
+      ? await api(`/admin/usuarios/${u.id}/rol`, { method: 'PUT', json: { rol: u.rol === 'admin' ? 'dermatologo' : 'admin', confirmar: true } })
+      : await api(`/admin/usuarios/${u.id}/${tipo}`, { method: 'POST', json: { motivo: motivo || null, confirmar: true } });
     if (!r.ok) return setError(mensaje(r));
     setInfo(r.data.mensaje); cargar(pagina);
   };
@@ -99,13 +103,19 @@ function Usuarios() {
           {u.activo
             ? <Boton texto="Inactivar" icono="ban-outline" variante="peligro" estilo={{ marginTop: 8 }} onPress={() => setAccion({ u, tipo: 'inactivar' })} />
             : <Boton texto="Reactivar" icono="checkmark-circle-outline" estilo={{ marginTop: 8 }} onPress={() => setAccion({ u, tipo: 'reactivar' })} />}
+          {u.activo && (
+            <Boton texto={u.rol === 'admin' ? 'Cambiar a dermatólogo' : 'Cambiar a administrador'} icono="swap-horizontal" variante="texto"
+              onPress={() => setAccion({ u, tipo: 'rol' })} />
+          )}
         </Tarjeta>
       ))}
       {items.length > 0 && <Paginador pagina={pagina} total={total} onIr={cargar} />}
-      <Confirmar visible={!!accion} peligro={accion?.tipo === 'inactivar'} pedirMotivo motivoObligatorio={accion?.tipo === 'inactivar'}
-        titulo={accion?.tipo === 'inactivar' ? '¿Inactivar usuario?' : '¿Reactivar usuario?'}
-        mensaje={accion?.tipo === 'inactivar' ? `${accion?.u.email} no podrá iniciar sesión y se cerrarán sus sesiones abiertas.` : `${accion?.u.email} podrá volver a ingresar.`}
-        textoConfirmar={accion?.tipo === 'inactivar' ? 'Sí, inactivar' : 'Sí, reactivar'} onConfirmar={ejecutar} onCancelar={() => setAccion(null)} />
+      <Confirmar visible={!!accion} peligro={accion?.tipo === 'inactivar'} pedirMotivo={accion?.tipo !== 'rol'} motivoObligatorio={accion?.tipo === 'inactivar'}
+        titulo={accion?.tipo === 'inactivar' ? '¿Inactivar usuario?' : accion?.tipo === 'rol' ? '¿Cambiar el rol?' : '¿Reactivar usuario?'}
+        mensaje={accion?.tipo === 'inactivar' ? `${accion?.u.email} no podrá iniciar sesión y se cerrarán sus sesiones abiertas.`
+          : accion?.tipo === 'rol' ? `${accion?.u.email} pasará a ser ${accion?.u.rol === 'admin' ? 'dermatólogo' : 'administrador'} y deberá iniciar sesión de nuevo.`
+          : `${accion?.u.email} podrá volver a ingresar.`}
+        textoConfirmar={accion?.tipo === 'inactivar' ? 'Sí, inactivar' : accion?.tipo === 'rol' ? 'Sí, cambiar el rol' : 'Sí, reactivar'} onConfirmar={ejecutar} onCancelar={() => setAccion(null)} />
     </>
   );
 }
@@ -164,17 +174,19 @@ function Auditoria() {
   const [total, setTotal] = useState(0);
   const [pagina, setPagina] = useState(1);
   const [error, setError] = useState<string | null>(null);
+  const [abierto, setAbierto] = useState<number | null>(null);
+  const filtros = `${modulo ? `&modulo=${encodeURIComponent(modulo)}` : ''}${resultado ? `&resultado=${resultado}` : ''}`
+    + `${usuario ? `&usuario=${encodeURIComponent(usuario)}` : ''}${desde ? `&desde=${desde}` : ''}${hasta ? `&hasta=${hasta}` : ''}`;
 
   const cargar = useCallback(async (p: number) => {
     setError(null);
     if (desde && hasta && desde > hasta) return setError('La fecha «desde» no puede ser posterior a «hasta».');
-    const qs = `pagina=${p}&tamano=${TAM}${modulo ? `&modulo=${encodeURIComponent(modulo)}` : ''}${resultado ? `&resultado=${resultado}` : ''}`
-      + `${usuario ? `&usuario=${encodeURIComponent(usuario)}` : ''}${desde ? `&desde=${desde}` : ''}${hasta ? `&hasta=${hasta}` : ''}`;
+    const qs = `pagina=${p}&tamano=${TAM}${filtros}`;
     const r = await api(`/admin/auditoria?${qs}`);
     if (!r.ok) return setError(mensaje(r));
     setItems(r.data.items);
     setTotal(r.data.total); setPagina(p);
-  }, [modulo, resultado, usuario, desde, hasta]);
+  }, [desde, hasta, filtros]);
   useEffect(() => { cargar(1); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
@@ -193,16 +205,71 @@ function Auditoria() {
       <CampoFecha etiqueta="Desde (opcional)" valor={desde} onCambio={setDesde} maximo={hasta || hoyTexto()} />
       <CampoFecha etiqueta="Hasta (opcional)" valor={hasta} onCambio={setHasta} minimo={desde || undefined} maximo={hoyTexto()} />
       <Boton texto="Aplicar filtros" icono="filter-outline" onPress={() => cargar(1)} />
-      <Text style={{ marginTop: 8, color: COLOR.textoSuave }}>Registros de solo lectura</Text>
+      <BotonDescarga texto="Exportar CSV (con estos filtros)" icono="grid-outline" nombre="auditoria.csv" ruta={`/admin/auditoria.csv?${filtros.slice(1)}`} estilo={{ marginTop: 8 }} />
+      <Text style={{ marginTop: 8, color: COLOR.textoSuave }}>Registros de solo lectura · tocá uno para ver el antes y el después</Text>
       <Paginador pagina={pagina} total={total} onIr={cargar} />
       {items.map((a) => (
-        <View key={a.id} style={{ paddingVertical: 8, borderBottomWidth: 1, borderColor: '#eee' }}>
+        <TouchableOpacity key={a.id} accessibilityRole="button" onPress={() => setAbierto(abierto === a.id ? null : a.id)}
+          style={{ paddingVertical: 8, borderBottomWidth: 1, borderColor: '#eee' }}>
           <Text style={{ fontFamily: FUENTE.textoFuerte, color: a.resultado === 'fallo' ? COLOR.error : COLOR.primario }}>{a.modulo} · {a.accion} · {a.resultado}</Text>
           <Text style={{ fontSize: 12 }}>{fechaCorta(a.fecha)} · {a.usuario ?? 'sin usuario'} · {a.ip ?? '—'}</Text>
           {a.detalle ? <Text style={{ fontSize: 12, color: COLOR.textoSuave }}>{a.detalle}</Text> : null}
-        </View>
+          {abierto === a.id && <AntesDespues a={a} />}
+        </TouchableOpacity>
       ))}
       {items.length > 0 && <Paginador pagina={pagina} total={total} onIr={cargar} />}
+    </>
+  );
+}
+
+/** Detalle de un registro de auditoría: los campos que cambiaron, antes → después. */
+function AntesDespues({ a }: { a: any }) {
+  // La base guarda el antes y el después como texto JSON
+  const leer = (v: any) => { if (typeof v !== 'string') return v ?? {}; try { return JSON.parse(v) ?? {}; } catch { return { valor: v }; } };
+  const antes = leer(a.datos_antes), despues = leer(a.datos_despues);
+  const claves = Array.from(new Set([...Object.keys(antes), ...Object.keys(despues)]));
+  const valor = (v: any) => (v == null ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+  if (!claves.length) return <Text style={{ fontSize: 12, color: COLOR.textoSuave, marginTop: 6 }}>Este registro no guarda datos de antes y después.</Text>;
+  return (
+    <View style={{ backgroundColor: COLOR.fondo, borderRadius: 12, padding: 10, marginTop: 6, gap: 4 }}>
+      {a.entidad ? <Text style={{ fontSize: 12, fontFamily: FUENTE.textoFuerte }}>{a.entidad}{a.entidad_id ? ` #${a.entidad_id}` : ''}</Text> : null}
+      {claves.map((k) => {
+        const cambio = valor(antes[k]) !== valor(despues[k]);
+        return (
+          <Text key={k} style={{ fontSize: 12, color: cambio ? COLOR.texto : COLOR.textoSuave }}>
+            <Text style={{ fontFamily: FUENTE.textoFuerte }}>{k}: </Text>{valor(antes[k])} → {valor(despues[k])}
+          </Text>
+        );
+      })}
+    </View>
+  );
+}
+
+/** CU-15: resultados del cuestionario de usabilidad SUS (puntaje de 0 a 100; el objetivo es 68 o más). */
+function ResultadosSUS() {
+  const [d, setD] = useState<any>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { api('/admin/sus').then((r) => (r.ok ? setD(r.data) : setError(mensaje(r)))); }, []);
+  if (error) return <Aviso tipo="error" texto={error} />;
+  if (!d) return <ActivityIndicator color={COLOR.primario} />;
+  return (
+    <>
+      <Tarjeta>
+        <Text style={{ fontFamily: FUENTE.textoFuerte }}>Respuestas: {d.respuestas}</Text>
+        <Text>Puntaje promedio: {d.puntaje_promedio != null ? String(d.puntaje_promedio).replace('.', ',') : '—'} de 100</Text>
+        {d.cumple_objetivo_68 != null && (
+          <Text style={{ color: d.cumple_objetivo_68 ? COLOR.ok : COLOR.aviso, fontFamily: FUENTE.textoFuerte }}>
+            {d.cumple_objetivo_68 ? 'Alcanza el objetivo de 68' : 'Todavía no alcanza el objetivo de 68'}
+          </Text>
+        )}
+        {d.respuestas === 0 && <Text style={{ color: COLOR.textoSuave, marginTop: 4 }}>Todavía no hay respuestas: el cuestionario se aplica a los dermatólogos después de usar la app.</Text>}
+      </Tarjeta>
+      {d.detalle.map((f: any, i: number) => (
+        <View key={i} style={{ paddingVertical: 8, borderBottomWidth: 1, borderColor: '#eee' }}>
+          <Text style={{ fontFamily: FUENTE.textoFuerte }}>{String(f.puntaje).replace('.', ',')} puntos · {fechaCorta(f.fecha)}</Text>
+          {f.comentario ? <Text style={{ fontSize: 12, color: COLOR.textoSuave }}>{f.comentario}</Text> : null}
+        </View>
+      ))}
     </>
   );
 }

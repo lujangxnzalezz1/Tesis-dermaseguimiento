@@ -81,6 +81,15 @@ def test_descarta_lesiones_fuera_del_rostro(red, monkeypatch):
     assert len(r) == 1 and r[0]["x1"] < 50
 
 
+def test_descarta_recuadros_demasiado_grandes(red, monkeypatch):
+    monkeypatch.setattr(da.settings, "ACNE_IMGSZ", 100)
+    img = np.zeros((100, 100, 3), np.uint8)
+    mascara = np.ones((100, 100), bool)  # rostro de 100 px: lado máximo 15 px
+    red([[30, 30, 6, 6, 0.9], [70, 70, 40, 40, 0.9]])
+    r = da.detectar_lesiones(img, mascara)
+    assert len(r) == 1 and r[0]["x2"] - r[0]["x1"] == 6
+
+
 def test_sin_modelo_no_detecta(monkeypatch):
     monkeypatch.setattr(da, "_red", None)
     monkeypatch.setattr(da, "_red_cargada", True)

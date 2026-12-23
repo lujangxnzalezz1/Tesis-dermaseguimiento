@@ -21,7 +21,7 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
-import Svg, { Circle, Ellipse, Line, Path, Polygon, Polyline } from 'react-native-svg';
+import Svg, { Circle, Defs, Ellipse, Line, LinearGradient, Path, Polygon, Polyline, Rect, Stop } from 'react-native-svg';
 import { router } from 'expo-router';
 import { API_URL, obtenerToken } from '../lib/auth';
 import { useMora, useMoraMinimizado } from '../lib/mora';
@@ -627,6 +627,43 @@ export function ResumenOjeras({ s }: { s: any }) {
   );
 }
 
+/** Descarga un archivo del servidor (PDF, CSV) con el token de sesión: en el navegador se arma un enlace temporal. */
+export async function descargarArchivo(ruta: string, nombre: string): Promise<number> {
+  const r = await fetch(`${API_URL}${ruta}`, { headers: { Authorization: `Bearer ${obtenerToken()}` } });
+  if (!r.ok) return r.status;
+  const archivo = /filename="([^"]+)"/.exec(r.headers.get('content-disposition') || '')?.[1] || nombre;
+  const url = URL.createObjectURL(await r.blob());
+  const a = document.createElement('a');
+  a.href = url; a.download = archivo; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  return r.status;
+}
+
+/** Botón que descarga un archivo (por ejemplo, un CSV); si el plan no lo incluye, muestra la hoja de planes. */
+export function BotonDescarga({ ruta, nombre, texto, icono = 'download-outline', variante = 'secundario', estilo }: {
+  ruta: string; nombre: string; texto: string; icono?: IconName; variante?: 'primario' | 'secundario' | 'texto'; estilo?: StyleProp<ViewStyle>;
+}) {
+  const [estado, setEstado] = useState<{ cargando?: boolean; error?: string; sinPlan?: boolean }>({});
+  const descargar = async () => {
+    if (Platform.OS !== 'web') return setEstado({ error: 'La descarga está disponible en la versión web de la app.' });
+    setEstado({ cargando: true });
+    try {
+      const status = await descargarArchivo(ruta, nombre);
+      if (status === 402) return setEstado({ sinPlan: true });
+      setEstado(status < 400 ? {} : { error: 'No pudimos generar el archivo. Intentá de nuevo.' });
+    } catch {
+      setEstado({ error: 'No pudimos conectarnos con el servidor.' });
+    }
+  };
+  return (
+    <View style={estilo}>
+      <Boton texto={texto} icono={icono} variante={variante} cargando={estado.cargando} onPress={descargar} />
+      {estado.error && <Text style={{ color: COLOR.error, marginTop: 4 }}>{estado.error}</Text>}
+      <HojaPlan visible={!!estado.sinPlan} titulo="Esta descarga es parte del plan Premium" mensaje="Con Premium podés exportar la evolución de tus pacientes." onCerrar={() => setEstado({})} />
+    </View>
+  );
+}
+
 /** Descarga el informe en PDF para entregar al paciente (fotos comparadas, resumen en palabras e índices). */
 export function BotonInforme({ seguimientoId, texto = 'Descargar informe para el paciente (PDF)', variante = 'secundario', estilo }: {
   seguimientoId: number; texto?: string; variante?: 'primario' | 'secundario'; estilo?: StyleProp<ViewStyle>;
@@ -736,17 +773,54 @@ export function Interpretacion({ s }: { s: any }) {
   );
 }
 
-// `claves`: muestras de color de la leyenda (como en un mapa), en lugar de explicarlo en una oración larga
-type Capa = { clave: string; nombre: string; url: string; leyenda: string; claves?: [string, string][] };
+// `claves`: muestras de color de la leyenda (como en un mapa), en lugar de explicarlo en una oración larga.
+// `escala`: barra de colores continua con su significado en palabras en los extremos (y en el medio).
+type Escala = { colores: string[]; etiquetas: [number, string][] };
+type Capa = { clave: string; nombre: string; url: string; leyenda: string; claves?: [string, string][]; escala?: Escala };
+
+// Mapa de calor del Delta E: colormap JET de 0 a 30 (DELTA_E_MAXIMO_VISUAL). Las marcas usan los umbrales del libro:
+// desde 2,3 el cambio se percibe y desde 10 es marcado (por eso la marca del medio está en 10).
+const ESCALA_COLOR: Escala = {
+  colores: ['#00008F', '#0000FF', '#00FFFF', '#FFFF00', '#FF0000', '#800000'],
+  etiquetas: [[0, 'igual'], [10 / 30, 'marcado'], [1, 'muy distinto']],
+};
+
+/** Barra de colores con el significado de cada extremo: se lee como la leyenda de un mapa del tiempo. */
+function BarraEscala({ escala }: { escala: Escala }) {
+  const id = `g${escala.colores.join('').replace(/#/g, '')}`;
+  return (
+    <View style={{ marginTop: 8 }}>
+      <Svg width="100%" height={14}>
+        <Defs>
+          <LinearGradient id={id} x1="0" y1="0" x2="1" y2="0">
+            {escala.colores.map((c, i) => <Stop key={i} offset={i / (escala.colores.length - 1)} stopColor={c} />)}
+          </LinearGradient>
+        </Defs>
+        <Rect x={0} y={0} width="100%" height={14} rx={7} fill={`url(#${id})`} stroke="rgba(0,0,0,0.12)" />
+      </Svg>
+      <View style={{ height: 18, marginTop: 4 }}>
+        {escala.etiquetas.map(([pos, txt]) => (
+          <Text key={txt} style={[{ position: 'absolute', top: 0, fontFamily: FUENTE.textoMedio, fontSize: 12, color: COLOR.texto },
+            pos <= 0 ? { left: 0 } : pos >= 1 ? { right: 0 } : { left: `${pos * 100}%`, transform: [{ translateX: -40 }], width: 80, textAlign: 'center' }]}>
+            {txt}
+          </Text>
+        ))}
+      </View>
+    </View>
+  );
+}
 
 /** Capas que se pueden dibujar sobre la foto de hoy: todas salen de los análisis del seguimiento. */
 function capasDe(s: any): Capa[] {
   const c: Capa[] = [{ clave: 'foto', nombre: 'Foto', url: s.url_imagen_alineada, leyenda: 'Foto de hoy, alineada con la de referencia' }];
-  if (s.url_mapa_calor) c.push({ clave: 'color', nombre: 'Color', url: s.url_mapa_calor, leyenda: 'Cuánto cambió el color entre las dos fotos', claves: [['#1E3CFF', 'igual'], ['#F0E614', 'cambio medio'], ['#D21E1E', 'cambio grande']] });
-  if (s.url_mapa_rojez) c.push({ clave: 'rojez', nombre: 'Rojez', url: s.url_mapa_rojez, leyenda: 'Enrojecimiento comparado con la referencia', claves: [['#D7323C', 'más roja'], ['#28A096', 'menos roja']] });
-  if (s.url_mapa_luminosidad) c.push({ clave: 'luz', nombre: 'Luz y pigmento', url: s.url_mapa_luminosidad, leyenda: 'Zonas que cambiaron de tono', claves: [['#5A283C', 'más oscura'], ['#FFFFFF', 'más clara']] });
+  if (s.url_mapa_calor) c.push({ clave: 'color', nombre: 'Color', url: s.url_mapa_calor, leyenda: 'Dónde cambió el color de la piel', escala: ESCALA_COLOR });
+  if (s.url_mapa_rojez) c.push({ clave: 'rojez', nombre: 'Rojez', url: s.url_mapa_rojez, leyenda: 'Dónde hay más o menos enrojecimiento',
+    escala: { colores: ['#28A096', '#E9E2D6', '#D7323C'], etiquetas: [[0, 'menos roja'], [0.5, 'igual'], [1, 'más roja']] } });
+  if (s.url_mapa_luminosidad) c.push({ clave: 'luz', nombre: 'Luz y pigmento', url: s.url_mapa_luminosidad, leyenda: 'Dónde la piel está más oscura o más clara',
+    escala: { colores: ['#5A283C', '#E9E2D6', '#FFFFFF'], etiquetas: [[0, 'más oscura'], [0.5, 'igual'], [1, 'más clara']] } });
   if (s.url_imagen_manchas) c.push({ clave: 'manchas', nombre: 'Manchas', url: s.url_imagen_manchas, leyenda: 'Manchas detectadas', claves: [['#28C8E6', 'antes'], ['#FF8C00', 'hoy'], ['#AAAAAA', 'piel analizada']] });
-  if (s.url_imagen_lesiones) c.push({ clave: 'lesiones', nombre: 'Lesiones', url: s.url_imagen_lesiones, leyenda: 'Regiones con aspecto de lesión', claves: [['#E62828', 'nuevas'], ['#3CB43C', 'persisten'], ['#F0D200', 'ya no aparecen']] });
+  if (s.url_imagen_lesiones) c.push({ clave: 'lesiones', nombre: 'Lesiones', url: s.url_imagen_lesiones, leyenda: 'Regiones con aspecto de lesión',
+    claves: [['#E62828', `${s.lesiones_nuevas ?? 0} nuevas`], ['#3CB43C', `${s.lesiones_persistentes ?? 0} siguen`], ['#F0D200', `${s.lesiones_resueltas ?? 0} ya no aparecen`]] });
   if (s.url_imagen_textura) c.push({ clave: 'textura', nombre: 'Textura', url: s.url_imagen_textura, leyenda: 'Textura de la piel', claves: [['#FF8C00', 'líneas'], ['#28C8E6', 'poros'], ['#FFFFFF', 'brillo']] });
   if (s.url_imagen_periorbital) c.push({ clave: 'ojeras', nombre: 'Ojeras', url: s.url_imagen_periorbital, leyenda: 'Ojeras: bajo el ojo comparado con la mejilla', claves: [['#C83CC8', 'bajo el ojo'], ['#28C8E6', 'mejilla']] });
   return c;
@@ -827,6 +901,10 @@ export function ComparadorAntesDespues({ s, alto = 340 }: { s: any; alto?: numbe
           ))}
         </View>
       )}
+      {actual.escala && <BarraEscala escala={actual.escala} />}
+      {actual.clave === 'lesiones' && (
+        <Text style={{ fontFamily: FUENTE.texto, fontSize: 12, color: COLOR.textoSuave, marginTop: 6 }}>Marcas de apoyo sobre la piel: confirmalas a la vista.</Text>
+      )}
       {['color', 'rojez', 'luz'].includes(actual.clave) && <ColorPorZona s={s} />}
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 }}>
         <Text style={{ fontFamily: FUENTE.texto, fontSize: 12, color: COLOR.textoSuave, flex: 1 }}>
@@ -854,10 +932,15 @@ function Anillo({ valor, fraccion }: { valor: string; fraccion: number }) {
 
 export const num = (v: number, d = 1) => v.toFixed(d).replace('.', ',');
 
+// Qué significa el cambio de color a la vista (umbrales del libro: 2,3 perceptible, 5 moderado, 10 marcado)
+const TEXTO_MAGNITUD: Record<string, string> = {
+  imperceptible: 'no se nota a la vista', leve: 'se nota apenas, de cerca', moderado: 'se nota a simple vista', marcado: 'cambio muy visible',
+};
+
 /** Indicadores en tarjetas con anillo. El anillo solo ilustra la magnitud; el número es el dato. */
 export function Indicadores({ s }: { s: any }) {
   const items: { nombre: string; valor: string; fraccion: number; detalle: string }[] = [
-    { nombre: 'Color', valor: num(s.delta_e_promedio), fraccion: s.delta_e_promedio / 10, detalle: `Delta E · cambio ${s.interpretacion?.magnitud_color ?? ''}` },
+    { nombre: 'Color', valor: num(s.delta_e_promedio), fraccion: s.delta_e_promedio / 10, detalle: TEXTO_MAGNITUD[s.interpretacion?.magnitud_color] ?? 'cambio de color (Delta E)' },
   ];
   if (s.manchas_pct_nueva != null) items.push({ nombre: 'Manchas', valor: `${num(s.manchas_pct_nueva)} %`, fraccion: s.manchas_pct_nueva / 5, detalle: `Antes ${num(s.manchas_pct_referencia, 2)} % de la piel` });
   if (s.ojeras_contraste_nueva != null) items.push({ nombre: 'Ojeras', valor: num(s.ojeras_contraste_nueva), fraccion: s.ojeras_contraste_nueva / 30, detalle: `Antes ${num(s.ojeras_contraste_referencia)} (contraste)` });
@@ -1020,7 +1103,12 @@ function ColorPorZona({ s }: { s: any }) {
   const causas: string[] = s.interpretacion?.causas_color ?? [];
   return (
     <View style={{ marginTop: 12, gap: 8 }}>
-      <Text style={{ fontFamily: FUENTE.titulo, fontSize: 15, color: COLOR.texto }}>Tono por zona</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <Text style={{ fontFamily: FUENTE.titulo, fontSize: 15, color: COLOR.texto, width: 112 }}>Tono por zona</Text>
+        <Text numberOfLines={1} style={{ fontFamily: FUENTE.textoMedio, fontSize: 11, color: COLOR.textoSuave, width: 40, marginHorizontal: -6, textAlign: 'center' }}>antes</Text>
+        <View style={{ width: 14 }} />
+        <Text numberOfLines={1} style={{ fontFamily: FUENTE.textoMedio, fontSize: 11, color: COLOR.textoSuave, width: 40, marginHorizontal: -6, textAlign: 'center' }}>hoy</Text>
+      </View>
       {zonas.map((z) => {
         const e = etiquetas(z);
         return (
@@ -1035,9 +1123,7 @@ function ColorPorZona({ s }: { s: any }) {
           </View>
         );
       })}
-      <Text style={{ fontFamily: FUENTE.texto, fontSize: 11, color: COLOR.textoSuave }}>
-        Cuadrito izquierdo = tono promedio en la referencia; derecho = hoy. «Sin cambio propio» significa que la zona cambió igual que el resto del rostro.
-      </Text>
+      <Text style={{ fontFamily: FUENTE.texto, fontSize: 11, color: COLOR.textoSuave }}>«Sin cambio propio»: cambió igual que el resto del rostro.</Text>
       {causas.length > 0 && (
         <View style={{ backgroundColor: COLOR.fondo, borderRadius: 18, padding: 14, marginTop: 4, gap: 6 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>

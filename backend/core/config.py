@@ -85,6 +85,7 @@ class Settings(BaseSettings):
     ACNE_CONFIANZA_MIN: float = 0.25
     ACNE_IOU_NMS: float = 0.5
     ACNE_IOU_MISMA_LESION: float = 0.1  # solapamiento mínimo para considerar que es la misma lesión
+    ACNE_LADO_MAX_ROSTRO: float = 0.15  # un recuadro más ancho o alto que el 15 % del rostro no es una lesión aislada
 
     # --- Interpretación en lenguaje natural (umbrales de percepción del color, CIE76) ---
     # 2,3 ≈ diferencia mínima perceptible (Sharma, 2003). No son umbrales clínicos validados.

@@ -30,6 +30,11 @@ async def reenviar(request: Request):
         destino += "?" + request.url.query
     # Sin accept-encoding: se pide el contenido sin comprimir (si no, Safari recibe brotli sin avisarle)
     cabeceras = {k: v for k, v in request.headers.items() if k.lower() not in SIN_COPIAR | {"accept-encoding"}}
+    if destino.startswith(API):
+        # La API arma los enlaces de los correos con la dirección que usó el celular (no con 127.0.0.1)
+        host = request.headers.get("host", "")
+        cabeceras.update({"x-forwarded-host": host, "x-forwarded-prefix": "/api",
+                          "x-forwarded-proto": "https" if host.endswith(":8443") else request.url.scheme})
     if destino.startswith(APP):
         # Expo rechaza pedidos con un Origin que no sea el suyo («Unauthorized request»)
         cabeceras = {k: v for k, v in cabeceras.items() if k.lower() not in {"origin", "referer"}}

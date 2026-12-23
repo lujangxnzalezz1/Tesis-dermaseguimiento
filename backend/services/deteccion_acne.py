@@ -35,7 +35,8 @@ def disponible() -> bool:
 
 
 def detectar_lesiones(imagen_bgr: np.ndarray, mascara_rostro: Optional[np.ndarray] = None) -> list[dict]:
-    """Devuelve [{x1, y1, x2, y2, confianza}] en píxeles de la imagen original."""
+    """Devuelve [{x1, y1, x2, y2, confianza}] en píxeles de la imagen original.
+    Validaciones: confianza mínima, sin duplicados (NMS), tamaño de lesión y centro dentro de la piel analizable."""
     red = _cargar_red()
     if red is None:
         return []
@@ -61,15 +62,24 @@ def detectar_lesiones(imagen_bgr: np.ndarray, mascara_rostro: Optional[np.ndarra
     y1 = (cy - h / 2 - dy) / esc
     cajas = np.stack([x1, y1, w / esc, h / esc], axis=1)
     indices = cv2.dnn.NMSBoxes(cajas.tolist(), puntajes.tolist(), settings.ACNE_CONFIANZA_MIN, settings.ACNE_IOU_NMS)
+    # Validación de tamaño: una lesión ocupa una parte chica del rostro; un recuadro enorme es un error del modelo
+    if mascara_rostro is not None and mascara_rostro.any():
+        columnas = np.where(mascara_rostro.any(axis=0))[0]
+        ancho_rostro = float(columnas[-1] - columnas[0] + 1)
+    else:
+        ancho_rostro = float(ancho)
+    lado_max = settings.ACNE_LADO_MAX_ROSTRO * ancho_rostro
     lesiones = []
     for i in np.array(indices).flatten():
         x, y, bw, bh = cajas[i]
         c = dict(x1=int(max(0, x)), y1=int(max(0, y)), x2=int(min(ancho, x + bw)), y2=int(min(alto, y + bh)),
                  confianza=round(float(puntajes[i]), 3))
+        if max(c["x2"] - c["x1"], c["y2"] - c["y1"]) > lado_max:
+            continue  # demasiado grande para ser una lesión
         if mascara_rostro is not None:
             mx, my = (c["x1"] + c["x2"]) // 2, (c["y1"] + c["y2"]) // 2
             if not (0 <= my < alto and 0 <= mx < ancho and mascara_rostro[my, mx]):
-                continue  # fuera del rostro (fondo, ropa)
+                continue  # fuera de la piel analizable (fondo, ropa, ojos, cejas, labios, fosas nasales)
         lesiones.append(c)
     return lesiones
 

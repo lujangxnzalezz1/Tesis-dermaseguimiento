@@ -161,8 +161,10 @@ def procesar_seguimiento(
         # RF-14 / RF-15: detección y comparación de lesiones (si el modelo está instalado)
         lesiones = None
         if deteccion_acne.disponible():
-            en_ref = deteccion_acne.detectar_lesiones(ref_bgr, mascara)
-            en_nueva = deteccion_acne.detectar_lesiones(resultado["imagen_alineada"], mascara)
+            # Solo sobre piel (sin ojos, cejas, labios ni fosas nasales): ahí el modelo confunde estructuras con lesiones
+            zona = piel if piel is not None and piel.any() else mascara
+            en_ref = deteccion_acne.detectar_lesiones(ref_bgr, zona)
+            en_nueva = deteccion_acne.detectar_lesiones(resultado["imagen_alineada"], zona)
             comp = deteccion_acne.comparar_lesiones(en_ref, en_nueva)
             lesiones = {"referencia": en_ref, "nueva": en_nueva, **comp,
                         "imagen": deteccion_acne.dibujar_comparacion(resultado["imagen_alineada"], comp)}

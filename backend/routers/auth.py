@@ -15,7 +15,7 @@ from core.database import get_db
 from core.politica_password import descripcion_politica, errores_password, politica_vigente
 from core.ratelimit import anotar_intento
 from core.ratelimit import dependencia as limite
-from core.url_base import url_base
+from core.url_base import url_base, origen_app
 from core.security import (
     crear_sesion, hash_password, ip_cliente, obtener_sesion_actual, obtener_usuario_actual, password_vencida,
     politica_pendiente, revocar_sesiones_de_usuario, verify_password,
@@ -273,7 +273,9 @@ def recuperar_contrasena(datos: SolicitudRestablecer, request: Request, db: Sess
         expira_en=ahora() + timedelta(minutes=settings.RESET_TOKEN_MINUTES),
     ))
     db.commit()
-    enlace = f"{settings.FRONTEND_URL}?token={token}"
+    # Pedido desde la app web: el enlace abre esa misma app; desde la app nativa, su dirección propia
+    web = origen_app(request.headers.get("origin"))
+    enlace = f"{web}/restablecer?token={token}" if web else f"{settings.FRONTEND_URL}?token={token}"
     email_service.enviar(db, usuario.email, "restablecer_password", {
         "nombre": usuario.nombre, "enlace": enlace, "minutos": settings.RESET_TOKEN_MINUTES,
     })

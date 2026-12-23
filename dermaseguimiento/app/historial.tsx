@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
-import { Aparecer, Aviso, Boton, BotonInforme, COLOR, FUENTE, GraficoEvolucion, ImagenProtegida, Iniciales, Pantalla, Pildora, SOMBRA, Tarjeta, num } from '../components/ui';
+import { Aparecer, Aviso, Boton, BotonDescarga, BotonInforme, COLOR, FUENTE, GraficoEvolucion, ImagenProtegida, Iniciales, Pantalla, Pildora, SOMBRA, Tarjeta, num } from '../components/ui';
 import { AnalisisSeguimiento } from '../components/analisis';
 import { api, fechaCorta, mensaje } from '../lib/api';
 import { CampoFecha, hoyTexto } from '../components/CampoFecha';
@@ -76,7 +76,13 @@ export default function HistorialScreen() {
 
       {items.length > 0 && <GraficoEvolucion seguimientos={items} />}
 
-      <Boton texto={verFiltros ? 'Ocultar filtro de fechas' : 'Filtrar por fechas'} icono="calendar-outline" variante="texto" onPress={() => setVerFiltros(!verFiltros)} estilo={{ alignSelf: 'flex-start', marginTop: 6 }} />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
+        <Boton texto={verFiltros ? 'Ocultar filtro de fechas' : 'Filtrar por fechas'} icono="calendar-outline" variante="texto" onPress={() => setVerFiltros(!verFiltros)} />
+        {items.length > 0 && (
+          <BotonDescarga texto="Exportar CSV" icono="grid-outline" variante="texto" nombre="evolucion.csv"
+            ruta={`/pacientes/${pacienteId}/reporte.csv${desde || hasta ? `?${[desde && `desde=${desde}`, hasta && `hasta=${hasta}`].filter(Boolean).join('&')}` : ''}`} />
+        )}
+      </View>
       {verFiltros && (
         <Tarjeta>
           <CampoFecha etiqueta="Desde (opcional)" valor={desde} onCambio={setDesde} maximo={hasta || hoyTexto()} />

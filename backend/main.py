@@ -30,7 +30,12 @@ app.add_middleware(
 
 @app.middleware("http")
 async def cabeceras_de_seguridad(request: Request, call_next):
-    fijar_desde_solicitud(request.url.scheme, request.headers.get("host"))
+    esquema, host, prefijo = request.url.scheme, request.headers.get("host"), ""
+    # Detrás de la puerta única de la demo (proceso local): la dirección real es la que usó el celular
+    if request.client and request.client.host == "127.0.0.1" and request.headers.get("x-forwarded-host"):
+        esquema = request.headers.get("x-forwarded-proto", esquema)
+        host, prefijo = request.headers["x-forwarded-host"], request.headers.get("x-forwarded-prefix", "")
+    fijar_desde_solicitud(esquema, host, prefijo)
     respuesta = await call_next(request)
     respuesta.headers.setdefault("X-Content-Type-Options", "nosniff")
     respuesta.headers.setdefault("X-Frame-Options", "DENY")
