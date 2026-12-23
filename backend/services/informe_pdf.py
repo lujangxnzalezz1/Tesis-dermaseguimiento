@@ -75,6 +75,26 @@ def _indices(s) -> list[list[str]]:
     return filas
 
 
+# Etiqueta y color de cada línea del resumen para el paciente (dirección del cambio, sin juzgar mejor o peor)
+ETIQUETA = {"sube": ("Aumentó", "#FDE2C9"), "baja": ("Disminuyó", "#DDEFA8"), "igual": ("Sin cambios", "#E3EEE7"),
+            "cambio": ("Cambió", "#F3E8CF"),
+            "aviso": ("Atención", "#FFF0C9")}
+
+
+def _resumen_paciente(puntos: list, normal, chico) -> Table:
+    """Tabla breve «Resumen de tu consulta»: una línea por tema, en palabras simples."""
+    filas, estilos = [], [("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LINEBELOW", (0, 0), (-1, -2), 0.4, colors.HexColor("#E2DCCB")),
+                          ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5)]
+    for k, p in enumerate(puntos):
+        texto, fondo = ETIQUETA.get(p["direccion"], ETIQUETA["igual"])
+        filas.append([Paragraph(f"<b>{texto}</b>", chico), Paragraph(f"<b>{escape(p['texto'])}</b>", normal),
+                      Paragraph(escape(p.get("cifras") or ""), chico)])
+        estilos.append(("BACKGROUND", (0, k), (0, k), colors.HexColor(fondo)))
+    t = Table(filas, colWidths=[26 * mm, ANCHO_UTIL - 72 * mm, 46 * mm])
+    t.setStyle(TableStyle(estilos))
+    return t
+
+
 def generar_informe(s, paciente, profesional) -> bytes:
     """`s` es un Seguimiento; `paciente` y `profesional`, sus modelos ORM."""
     buf = io.BytesIO()
@@ -86,6 +106,7 @@ def generar_informe(s, paciente, profesional) -> bytes:
     normal = ParagraphStyle("n", parent=est["BodyText"], fontSize=10, leading=14)
     pie = ParagraphStyle("p", parent=normal, fontSize=8.5, leading=11, textColor=colors.HexColor("#555555"))
     centro = ParagraphStyle("c", parent=normal, alignment=1, fontSize=9, textColor=colors.HexColor("#444444"))
+    chico = ParagraphStyle("ch", parent=normal, fontSize=8.5, leading=11, alignment=1)
 
     i = interpretar(s)
     e = []
@@ -93,6 +114,18 @@ def generar_informe(s, paciente, profesional) -> bytes:
     e.append(Paragraph(f"<b>Paciente:</b> {escape(paciente.nombre)} {escape(paciente.apellido)} (CI {escape(paciente.cedula)})<br/>"
                        f"<b>Profesional:</b> {escape(profesional.nombre)}<br/>"
                        f"<b>Fecha de la consulta:</b> {s.fecha:%d/%m/%Y}", normal))
+
+    # Primero lo que el paciente quiere saber: qué cambió, en breve, y qué le indicó su profesional
+    if i.get("puntos"):
+        e.append(KeepTogether([Paragraph("Resumen de tu consulta", sub), _resumen_paciente(i["puntos"], normal, chico),
+                               Paragraph("Compara esta consulta con la de referencia. Más abajo está el detalle.", pie)]))
+    if s.recomendaciones:
+        caja = Table([[Paragraph(escape(s.recomendaciones).replace("\n", "<br/>"), normal)]], colWidths=[ANCHO_UTIL])
+        caja.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F7F2E7")),
+                                  ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#C9B280")),
+                                  ("LEFTPADDING", (0, 0), (-1, -1), 10), ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+                                  ("TOPPADDING", (0, 0), (-1, -1), 8), ("BOTTOMPADDING", (0, 0), (-1, -1), 8)]))
+        e.append(KeepTogether([Paragraph(f"Indicaciones de {escape(profesional.nombre)}", sub), caja]))
 
     e.append(Paragraph("Fotos comparadas", sub))
     ancho_foto = (ANCHO_UTIL - 6 * mm) / 2
@@ -105,7 +138,7 @@ def generar_informe(s, paciente, profesional) -> bytes:
         e.append(Paragraph("La foto de esta consulta se ajustó automáticamente (posición, tamaño y giro) para que coincida "
                            "con la de referencia y se puedan comparar.", pie))
 
-    e.append(Paragraph("Qué cambió", sub))
+    e.append(Paragraph("Explicación detallada", sub))
     for frase in i["resumen"]:
         e.append(Paragraph(f"• {escape(frase)}", normal))
     for adv in i["advertencias"]:
@@ -150,9 +183,9 @@ def generar_informe(s, paciente, profesional) -> bytes:
     if vc:
         filas_vc = [["Escala o medición", "Valor"]]
         if "iga" in vc:
-            filas_vc.append(["IGA (acné, 0 a 4)", f"{vc['iga']} · {vc.get('iga_texto', '')}"])
+            filas_vc.append(["Gravedad del acné (escala IGA, 0 a 4)", f"{vc['iga']} · {vc.get('iga_texto', '')}"])
         if "mmasi" in vc:
-            filas_vc.append(["mMASI (melasma, 0 a 24)", _num(vc["mmasi"], 1)])
+            filas_vc.append(["Extensión del melasma (escala mMASI, 0 a 24)", _num(vc["mmasi"], 1)])
         for clave, nombre in (("humedad", "Hidratación"), ("ph", "pH"), ("firmeza", "Firmeza / elasticidad")):
             if clave in vc:
                 filas_vc.append([nombre, _num(vc[clave], 1)])
@@ -161,14 +194,6 @@ def generar_informe(s, paciente, profesional) -> bytes:
                                  ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#C0D3CA"))]))
         nota = "Valores cargados por la profesional" + (f" (equipo: {escape(vc['equipo'])})" if vc.get("equipo") else "") + "; la app no los estima a partir de las fotos."
         e.append(KeepTogether([Paragraph("Valoración clínica", sub), tvc, Paragraph(nota, pie)]))
-
-    if s.recomendaciones:
-        caja = Table([[Paragraph(escape(s.recomendaciones).replace("\n", "<br/>"), normal)]], colWidths=[ANCHO_UTIL])
-        caja.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F7F2E7")),
-                                  ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#C9B280")),
-                                  ("LEFTPADDING", (0, 0), (-1, -1), 10), ("RIGHTPADDING", (0, 0), (-1, -1), 10),
-                                  ("TOPPADDING", (0, 0), (-1, -1), 8), ("BOTTOMPADDING", (0, 0), (-1, -1), 8)]))
-        e.append(KeepTogether([Paragraph(f"Indicaciones de {escape(profesional.nombre)}", sub), caja]))
 
     e.append(Spacer(1, 6 * mm))
     e.append(Paragraph(f"<b>Importante:</b> {i['aclaracion']} Los índices sirven para comparar consultas de la misma persona "

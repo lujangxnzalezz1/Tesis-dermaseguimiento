@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Text } from 'react-native';
 import { api, fechaCorta, mensaje } from '../lib/api';
-import { Aviso, Boton, Campo, Casilla, COLOR, Confirmar, Subtitulo, Tarjeta } from './ui';
+import { Aviso, Boton, Campo, Casilla, COLOR, Confirmar, Subtitulo, Tarjeta, Toast } from './ui';
 
 const RUTA = '/admin/seguridad/politica-contrasenas';
 
@@ -62,7 +62,7 @@ export default function AdminSeguridad() {
         {datos.personalizada ? `Personalizada (última modificación: ${fechaCorta(datos.actualizado_en)}).` : 'Se usan los valores de la configuración del servidor.'}
       </Text>
       {error && <Aviso tipo="error" texto={error} />}
-      {ok && <Aviso tipo="ok" texto={ok} />}
+      {ok && <Toast key={ok} texto={ok} />}
       <Campo etiqueta="Longitud mínima (8 a 64)" value={longitud} onChangeText={setLongitud} keyboardType="number-pad" maxLength={2} />
       <Casilla marcada={reglas.requiere_mayuscula} onCambio={marcar('requiere_mayuscula')}><Text>Exigir una letra mayúscula</Text></Casilla>
       <Casilla marcada={reglas.requiere_minuscula} onCambio={marcar('requiere_minuscula')}><Text>Exigir una letra minúscula</Text></Casilla>

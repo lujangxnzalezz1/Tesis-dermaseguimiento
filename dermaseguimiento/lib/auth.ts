@@ -17,11 +17,12 @@ const HOST_EMULADOR = Platform.select({
 
 // En la versión web el backend está en la misma computadora que sirve la página: se usa esa
 // dirección, así funciona en cualquier red (localhost en la Mac o la IP de la red desde el celular).
-// Por https (para la cámara en vivo del iPhone) la API está en el puerto 8444; por http, en 8000.
+// Por https (para la cámara en vivo del iPhone) la API está en la misma dirección, bajo /api
+// (un solo certificado y un solo puerto); por http, en el puerto 8000.
 const URL_WEB =
   Platform.OS === 'web' && typeof window !== 'undefined'
     ? window.location.protocol === 'https:'
-      ? `https://${window.location.hostname}:8444`
+      ? `${window.location.origin}/api`
       : `http://${window.location.hostname}:8000`
     : null;
 

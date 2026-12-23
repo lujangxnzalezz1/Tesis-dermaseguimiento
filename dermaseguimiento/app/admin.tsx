@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Text, TouchableOpacity, View } from 'react-native';
-import { Aviso, Boton, Campo, Casilla, COLOR, Confirmar, Pantalla, Subtitulo, Tarjeta, Titulo, FUENTE } from '../components/ui';
+import { Aviso, Boton, Campo, Casilla, COLOR, Confirmar, Pantalla, Subtitulo, Tarjeta, Titulo, FUENTE, Toast } from '../components/ui';
 import { api, fechaCorta, formatoMonto, mensaje } from '../lib/api';
 import { CampoFecha, hoyTexto } from '../components/CampoFecha';
 import AdminSeguridad from '../components/AdminSeguridad';
@@ -85,7 +85,7 @@ function Usuarios() {
   return (
     <>
       {error && <Aviso tipo="error" texto={error} />}
-      {info && <Aviso tipo="ok" texto={info} />}
+      {info && <Toast key={info} texto={info} />}
       <Campo etiqueta="Buscar usuario" value={q} onChangeText={setQ} onSubmitEditing={() => cargar(1)} maxLength={80} />
       <Boton texto="Buscar" icono="search" onPress={() => cargar(1)} />
       <Paginador pagina={pagina} total={total} onIr={cargar} />
@@ -244,7 +244,7 @@ function Correo() {
     <>
       <Subtitulo>Servidor de correo (SMTP)</Subtitulo>
       {error && <Aviso tipo="error" texto={error} />}
-      {info && <Aviso tipo="ok" texto={info} />}
+      {info && <Toast key={info} texto={info} />}
       <Casilla marcada={!!c.habilitado} onCambio={(v) => setC((x: any) => ({ ...x, habilitado: v }))}><Text>Servicio de correo habilitado</Text></Casilla>
       <Campo etiqueta="Servidor" value={c.host} onChangeText={set('host')} autoCapitalize="none" maxLength={200} />
       <Campo etiqueta="Puerto" value={String(c.puerto)} onChangeText={set('puerto')} keyboardType="numeric" maxLength={5} />
@@ -292,7 +292,7 @@ function Comprobantes() {
   return (
     <>
       {error && <Aviso tipo="error" texto={error} />}
-      {info && <Aviso tipo="ok" texto={info} />}
+      {info && <Toast key={info} texto={info} />}
       <Text style={{ color: COLOR.textoSuave, marginBottom: 8 }}>Los recibos no se editan: si tienen un error se anulan (queda constancia del motivo) y se emite otro.</Text>
       <Campo etiqueta="Buscar por número, nombre o correo" value={q} onChangeText={setQ} onSubmitEditing={() => cargar(1)} autoCapitalize="none" maxLength={80} />
       <Boton texto="Buscar" icono="search" onPress={() => cargar(1)} />
@@ -346,7 +346,7 @@ function PacientesBaja() {
   return (
     <>
       {error && <Aviso tipo="error" texto={error} />}
-      {info && <Aviso tipo="ok" texto={info} />}
+      {info && <Toast key={info} texto={info} />}
       <Text style={{ color: COLOR.textoSuave, marginBottom: 8 }}>Pacientes que su dermatólogo dio de baja. Al reactivarlos vuelven a su lista con todo el historial.</Text>
       <Campo etiqueta="Buscar por cédula, nombre o apellido" value={q} onChangeText={setQ} onSubmitEditing={() => cargar(1)} maxLength={80} />
       <Boton texto="Buscar" icono="search" onPress={() => cargar(1)} />
@@ -409,7 +409,7 @@ function PlantillasCorreo() {
     <>
       <Subtitulo>Plantillas de correo</Subtitulo>
       {error && <Aviso tipo="error" texto={error} />}
-      {info && <Aviso tipo="ok" texto={info} />}
+      {info && <Toast key={info} texto={info} />}
       {!items && !error && <ActivityIndicator color={COLOR.primario} />}
       {items?.map((p) => (
         <Tarjeta key={p.codigo}>

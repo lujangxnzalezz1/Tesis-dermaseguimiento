@@ -2,6 +2,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { ComponentProps, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
+  Easing,
   Image,
   ImageBackground,
   LayoutChangeEvent,
@@ -19,7 +21,9 @@ import {
   ViewStyle,
 } from 'react-native';
 import Svg, { Circle, Ellipse, Line, Path, Polygon, Polyline } from 'react-native-svg';
+import { router } from 'expo-router';
 import { API_URL, obtenerToken } from '../lib/auth';
+import { useMora, useMoraMinimizado } from '../lib/mora';
 
 /** Paleta crema con verde solo en las acciones; lima y durazno para etiquetas, nunca junto a las fotos de piel. */
 export const COLOR = {
@@ -37,16 +41,107 @@ export const SOMBRA = { shadowColor: '#173A2A', shadowOpacity: 0.07, shadowRadiu
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
+// Animaciones suaves (API Animated de React Native: funciona igual en iOS, Android y web)
+const NATIVO = Platform.OS !== 'web';
+
+/** Valor que va de 0 a 1 al aparecer el componente (para fundidos y deslizamientos de entrada). */
+function useEntrada(duracion = 380) {
+  const v = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(v, { toValue: 1, duration: duracion, easing: Easing.out(Easing.cubic), useNativeDriver: NATIVO }).start();
+    // Seguro: si el navegador no anima (pestaña en segundo plano, ahorro de energía), el contenido se muestra igual
+    const seguro = setTimeout(() => v.setValue(1), duracion + 300);
+    return () => clearTimeout(seguro);
+  }, [v, duracion]);
+  return v;
+}
+
+/** Envoltorio que hace aparecer su contenido con un fundido y un leve deslizamiento hacia arriba. */
+export function Aparecer({ children, estilo }: { children: ReactNode; estilo?: StyleProp<ViewStyle> }) {
+  const v = useEntrada();
+  const translateY = v.interpolate({ inputRange: [0, 1], outputRange: [14, 0] });
+  return <Animated.View style={[estilo, { opacity: v, transform: [{ translateY }] }]}>{children}</Animated.View>;
+}
+
+const TocableAnimado = Animated.createAnimatedComponent(TouchableOpacity);
+
 /** Contenedor con desplazamiento y ancho máximo: se ve bien en celular, tableta y web (diseño adaptable).
  *  `decorada` suma la forma de Puntito y el grano de papel al fondo: solo en pantallas sin fotos de piel,
  *  para que nada altere cómo se percibe el color en la captura, el comparador y el historial. */
-export function Pantalla({ children, decorada }: { children: ReactNode; decorada?: boolean }) {
+export function Pantalla({ children, decorada, sinBannerMora, alDesplazar, superpuesto, refScroll }: {
+  children: ReactNode; decorada?: boolean; sinBannerMora?: boolean;
+  /** Avisa la posición del desplazamiento (para encabezados que se compactan o listas que cargan por partes). */
+  alDesplazar?: (y: number, altoContenido: number, altoVista: number) => void;
+  /** Contenido fijo por encima de la pantalla (por ejemplo, un encabezado compacto al bajar). */
+  superpuesto?: ReactNode;
+  refScroll?: { current: ScrollView | null };
+}) {
+  const mora = useMora();
   return (
     <View style={{ flex: 1, backgroundColor: COLOR.fondo }}>
       {decorada && <FondoDecorado />}
-      <ScrollView contentContainerStyle={[estilos.scroll, decorada && { backgroundColor: 'transparent' }]} keyboardShouldPersistTaps="handled">
-        <View style={estilos.columna}>{children}</View>
+      <ScrollView ref={refScroll as any} contentContainerStyle={[estilos.scroll, decorada && { backgroundColor: 'transparent' }]} keyboardShouldPersistTaps="handled"
+        scrollEventThrottle={16}
+        onScroll={alDesplazar ? (e) => alDesplazar(e.nativeEvent.contentOffset.y, e.nativeEvent.contentSize.height, e.nativeEvent.layoutMeasurement.height) : undefined}>
+        <View style={estilos.columna}>
+          {mora && !sinBannerMora && <BannerMora />}
+          {children}
+        </View>
       </ScrollView>
+      {superpuesto}
+    </View>
+  );
+}
+
+/** Banner minimizado: una franja angosta que recuerda el aviso; al tocarla se vuelve a desplegar. */
+export function BannerMinimizado({ texto, fondo, color, alExpandir, accion, alAccion }: {
+  texto: string; fondo: string; color: string; alExpandir: () => void; accion?: string; alAccion?: () => void;
+}) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: fondo, borderRadius: 999, paddingVertical: 6, paddingLeft: 12, paddingRight: 6, marginBottom: 12, ...SOMBRA }}>
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${texto}. Desplegar aviso`} onPress={alExpandir}
+        style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 32 }}>
+        <Ionicons name="alert-circle" size={18} color={color} />
+        <Text numberOfLines={1} style={{ flex: 1, fontFamily: FUENTE.textoFuerte, fontSize: 13, color }}>{texto}</Text>
+        <Ionicons name="chevron-down" size={18} color={color} />
+      </TouchableOpacity>
+      {accion && alAccion && (
+        <TouchableOpacity accessibilityRole="button" onPress={alAccion} style={{ backgroundColor: COLOR.fondo, borderRadius: 999, paddingVertical: 6, paddingHorizontal: 12 }}>
+          <Text style={{ fontFamily: FUENTE.tituloFuerte, fontSize: 12, color: fondo }}>{accion}</Text>
+        </TouchableOpacity>
+      )}
+    </View>
+  );
+}
+
+const TERRACOTA = '#7A2E1F';
+
+/** Banner de mora: aparece en todas las pantallas mientras la suscripción esté vencida. La ✕ lo minimiza, nunca lo oculta. */
+function BannerMora() {
+  const [minimizado, setMinimizado] = useMoraMinimizado();
+  if (minimizado) {
+    return <BannerMinimizado texto="Tu plan venció" fondo={TERRACOTA} color={COLOR.tarjeta}
+      alExpandir={() => setMinimizado(false)} accion="Renovar" alAccion={() => router.push('/suscripcion')} />;
+  }
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: TERRACOTA, borderRadius: 20, paddingVertical: 12, paddingLeft: 14, paddingRight: 8, marginBottom: 12, ...SOMBRA }}>
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel="Tu plan venció. Renovar ahora" onPress={() => router.push('/suscripcion')}
+        style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <View style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: COLOR.durazno, alignItems: 'center', justifyContent: 'center' }}>
+          <Ionicons name="alert" size={20} color={TERRACOTA} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontFamily: FUENTE.tituloFuerte, fontSize: 15, color: COLOR.tarjeta }}>Tu plan venció</Text>
+          <Text style={{ fontFamily: FUENTE.texto, fontSize: 12, lineHeight: 16, color: '#F6D9CF' }}>El análisis de fotos está bloqueado. Tus datos siguen guardados.</Text>
+        </View>
+        <View style={{ backgroundColor: COLOR.fondo, borderRadius: 999, paddingVertical: 7, paddingHorizontal: 12 }}>
+          <Text style={{ fontFamily: FUENTE.tituloFuerte, fontSize: 13, color: TERRACOTA }}>Renovar</Text>
+        </View>
+      </TouchableOpacity>
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel="Minimizar aviso" onPress={() => setMinimizado(true)}
+        style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}>
+        <Ionicons name="close" size={20} color={COLOR.tarjeta} />
+      </TouchableOpacity>
     </View>
   );
 }
@@ -69,7 +164,19 @@ function FondoDecorado() {
 /** Puntito, la mascota: sus dos ojos y la nariz son los tres puntos que usa la alineación (133, 362 y 1).
  *  Va solo en pantallas sin fotos de piel. */
 export function Puntito({ tam = 72 }: { tam?: number }) {
+  // Flota despacio, como respirando
+  const flota = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const ciclo = Animated.loop(Animated.sequence([
+      Animated.timing(flota, { toValue: 1, duration: 1600, easing: Easing.inOut(Easing.sin), useNativeDriver: NATIVO }),
+      Animated.timing(flota, { toValue: 0, duration: 1600, easing: Easing.inOut(Easing.sin), useNativeDriver: NATIVO }),
+    ]));
+    ciclo.start();
+    return () => ciclo.stop();
+  }, [flota]);
+  const translateY = flota.interpolate({ inputRange: [0, 1], outputRange: [0, -6] });
   return (
+    <Animated.View style={{ transform: [{ translateY }] }}>
     <Svg width={tam} height={tam} viewBox="0 0 120 120" accessibilityLabel="Puntito, la mascota de DermaSeguimiento">
       {PETALOS.map(([cx, cy, r], i) => <Circle key={i} cx={cx} cy={cy} r={r} fill={COLOR.puntito} />)}
       <Ellipse cx={46} cy={54} rx={13} ry={14} fill="#fff" stroke="#14201A" strokeWidth={3.5} />
@@ -81,6 +188,7 @@ export function Puntito({ tam = 72 }: { tam?: number }) {
       <Ellipse cx={35} cy={74} rx={6} ry={4} fill="#F6A9C1" />
       <Ellipse cx={88} cy={74} rx={6} ry={4} fill="#F6A9C1" />
     </Svg>
+    </Animated.View>
   );
 }
 
@@ -96,13 +204,19 @@ export function Boton({
   const claro = variante === 'claro'; // botón crema sobre fondo verde
   const fondo = variante === 'peligro' ? COLOR.error : claro ? COLOR.fondo : sec ? COLOR.tarjeta : txt ? 'transparent' : COLOR.primario;
   const color = sec || txt || claro ? COLOR.primario : COLOR.tarjeta;
+  // Al tocarlo se hunde un poco y vuelve con un rebote suave
+  const escala = useRef(new Animated.Value(1)).current;
+  const presionar = (a: number) => Animated.spring(escala, { toValue: a, speed: 40, bounciness: a === 1 ? 8 : 0, useNativeDriver: NATIVO }).start();
   return (
-    <TouchableOpacity
+    <TocableAnimado
       accessibilityRole="button"
       accessibilityLabel={texto}
       onPress={onPress}
+      onPressIn={() => presionar(0.96)}
+      onPressOut={() => presionar(1)}
+      activeOpacity={0.85}
       disabled={cargando || deshabilitado}
-      style={[estilos.boton, { backgroundColor: fondo, borderWidth: sec ? 1 : 0, borderColor: COLOR.bordeCampo, opacity: cargando || deshabilitado ? 0.6 : 1 }, txt && { paddingVertical: 8, minHeight: 44 }, estilo]}
+      style={[{ transform: [{ scale: escala }] }, estilos.boton, { backgroundColor: fondo, borderWidth: sec ? 1 : 0, borderColor: COLOR.bordeCampo, opacity: cargando || deshabilitado ? 0.6 : 1 }, txt && { paddingVertical: 8, minHeight: 44 }, estilo]}
     >
       {cargando ? (
         <ActivityIndicator color={color} />
@@ -112,7 +226,7 @@ export function Boton({
           <Text style={[estilos.textoBoton, { color }]}>{texto}</Text>
         </View>
       )}
-    </TouchableOpacity>
+    </TocableAnimado>
   );
 }
 
@@ -161,7 +275,7 @@ export function Casilla({ marcada, onCambio, children }: { marcada: boolean; onC
 }
 
 export function Tarjeta({ children, color = COLOR.tarjeta, estilo }: { children: ReactNode; color?: string; estilo?: StyleProp<ViewStyle> }) {
-  return <View style={[estilos.tarjeta, { backgroundColor: color }, estilo]}>{children}</View>;
+  return <Aparecer estilo={[estilos.tarjeta, { backgroundColor: color }, estilo]}>{children}</Aparecer>;
 }
 
 // Rótulos visibles más cortos para que entren debajo del ícono (la etiqueta accesible sigue completa)
@@ -222,10 +336,44 @@ export function Aviso({ tipo, texto }: { tipo: 'error' | 'ok' | 'aviso' | 'info'
   const i: IconName = { error: 'alert-circle', ok: 'checkmark-circle', aviso: 'warning', info: 'information-circle' }[tipo] as IconName;
   const col = { error: COLOR.error, ok: COLOR.ok, aviso: COLOR.aviso, info: COLOR.primario }[tipo];
   return (
-    <View style={[estilos.aviso, { backgroundColor: c }]}>
+    <Aparecer estilo={[estilos.aviso, { backgroundColor: c }]}>
       <Ionicons name={i} size={20} color={col} />
       <Text style={{ flex: 1, color: COLOR.texto, fontFamily: FUENTE.texto, lineHeight: 20 }}>{texto}</Text>
-    </View>
+    </Aparecer>
+  );
+}
+
+/** Aviso flotante y temporal (confirmaciones como «Paciente registrado» o «Pago aprobado»): baja desde arriba
+ *  de la pantalla y se va solo a los pocos segundos. Las instrucciones que hay que leer siguen usando Aviso. */
+export function Toast({ texto, duracion = 4000 }: { texto: string; duracion?: number }) {
+  const v = useRef(new Animated.Value(0)).current;
+  const [visible, setVisible] = useState(true);
+  useEffect(() => {
+    setVisible(true);
+    v.setValue(0);
+    Animated.spring(v, { toValue: 1, speed: 14, bounciness: 6, useNativeDriver: NATIVO }).start();
+    const t = setTimeout(() => {
+      Animated.timing(v, { toValue: 0, duration: 250, useNativeDriver: NATIVO }).start(() => setVisible(false));
+    }, duracion);
+    // Seguro por si el navegador no anima: se oculta igual
+    const t2 = setTimeout(() => setVisible(false), duracion + 600);
+    return () => { clearTimeout(t); clearTimeout(t2); };
+  }, [texto, duracion, v]);
+  if (!visible) return null;
+  const translateY = v.interpolate({ inputRange: [0, 1], outputRange: [-40, 0] });
+  return (
+    <Animated.View pointerEvents="none" accessibilityRole="alert" accessibilityLiveRegion="polite"
+      style={[{ position: Platform.OS === 'web' ? ('fixed' as any) : 'absolute', top: 14, left: 16, right: 16, zIndex: 1000, alignItems: 'center' },
+        { opacity: v, transform: [{ translateY }] }]}>
+      <View style={{ maxWidth: 520, width: '100%', flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: COLOR.tarjeta,
+        borderRadius: 20, paddingVertical: 14, paddingHorizontal: 16, borderWidth: 1, borderColor: COLOR.borde,
+        shadowColor: '#000', shadowOpacity: 0.22, shadowRadius: 22, shadowOffset: { width: 0, height: 10 }, elevation: 8 }}>
+        <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: COLOR.ok, alignItems: 'center', justifyContent: 'center' }}>
+          <Ionicons name="checkmark" size={20} color={COLOR.tarjeta} />
+        </View>
+        <Text style={{ flex: 1, fontFamily: FUENTE.textoFuerte, fontSize: 15, lineHeight: 20, color: COLOR.texto }}>{texto}</Text>
+      </View>
+    </Animated.View>
   );
 }
 
@@ -363,7 +511,9 @@ export function ResumenOjeras({ s }: { s: any }) {
 }
 
 /** Descarga el informe en PDF para entregar al paciente (fotos comparadas, resumen en palabras e índices). */
-export function BotonInforme({ seguimientoId }: { seguimientoId: number }) {
+export function BotonInforme({ seguimientoId, texto = 'Descargar informe para el paciente (PDF)', variante = 'secundario', estilo }: {
+  seguimientoId: number; texto?: string; variante?: 'primario' | 'secundario'; estilo?: StyleProp<ViewStyle>;
+}) {
   const [estado, setEstado] = useState<{ cargando?: boolean; error?: string }>({});
   const descargar = async () => {
     if (Platform.OS !== 'web') return setEstado({ error: 'El informe en PDF se descarga desde la versión web de la app.' });
@@ -382,8 +532,8 @@ export function BotonInforme({ seguimientoId }: { seguimientoId: number }) {
     }
   };
   return (
-    <View style={{ marginTop: 8 }}>
-      <Boton texto="Descargar informe para el paciente (PDF)" icono="document-text-outline" variante="secundario" cargando={estado.cargando} onPress={descargar} />
+    <View style={[{ marginTop: 8 }, estilo]}>
+      <Boton texto={texto} icono="document-text-outline" variante={variante} cargando={estado.cargando} onPress={descargar} />
       {estado.error && <Text style={{ color: COLOR.error, marginTop: 4 }}>{estado.error}</Text>}
     </View>
   );
@@ -418,34 +568,67 @@ export function ResumenManchas({ s }: { s: any }) {
 }
 
 /** Resumen en lenguaje natural (lo primero que lee el dermatólogo). Los números quedan como detalle técnico. */
+// Flecha y color de cada línea del resumen (describe la dirección del cambio, sin juzgar si es mejor o peor)
+const DIRECCION: Record<string, { icono: IconName; color: string }> = {
+  sube: { icono: 'arrow-up', color: COLOR.durazno }, baja: { icono: 'arrow-down', color: COLOR.lima },
+  igual: { icono: 'remove', color: '#D9E8DF' }, cambio: { icono: 'swap-horizontal', color: COLOR.nube }, aviso: { icono: 'warning', color: COLOR.amarillo },
+};
+
 export function Interpretacion({ s }: { s: any }) {
   const i = s.interpretacion;
+  const [verDetalle, setVerDetalle] = useState(false);
   if (!i) return null;
+  const puntos: any[] = i.puntos ?? [];
   return (
     <View style={{ backgroundColor: COLOR.primario, borderRadius: 26, padding: 18, marginTop: 8 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 }}>
         <Ionicons name="sparkles-outline" size={20} color={COLOR.dorado} />
         <Text style={{ fontSize: 17, fontFamily: FUENTE.titulo, color: COLOR.tarjeta }}>Qué cambió</Text>
       </View>
-      {i.resumen.map((f: string) => <Text key={f} style={{ marginBottom: 6, lineHeight: 21, fontSize: 14, fontFamily: FUENTE.texto, color: '#E8F1EC' }}>• {f}</Text>)}
-      {i.advertencias.map((a: string) => <Aviso key={a} tipo="aviso" texto={a} />)}
-      <Text style={{ color: '#C9DCD1', fontSize: 12, marginTop: 4, fontFamily: FUENTE.texto, lineHeight: 17 }}>{i.aclaracion}</Text>
+      {/* Resumen de un vistazo: una línea por tema */}
+      {puntos.map((p) => {
+        const d = DIRECCION[p.direccion] ?? DIRECCION.igual;
+        return (
+          <View key={p.tema} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 7, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.08)' }}>
+            <View style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: d.color, alignItems: 'center', justifyContent: 'center' }}>
+              <Ionicons name={d.icono} size={16} color={COLOR.primarioOscuro} />
+            </View>
+            <Text style={{ flex: 1, fontSize: 15, fontFamily: FUENTE.textoFuerte, color: COLOR.tarjeta }}>{p.texto}</Text>
+            {p.cifras ? <Text style={{ fontSize: 12, fontFamily: FUENTE.textoMedio, color: '#C9DCD1' }}>{p.cifras}</Text> : null}
+          </View>
+        );
+      })}
+      {/* Sin resumen breve (datos viejos): se muestran las frases completas */}
+      {(verDetalle || puntos.length === 0) && (
+        <View style={{ marginTop: 10 }}>
+          {i.resumen.map((f: string) => <Text key={f} style={{ marginBottom: 6, lineHeight: 21, fontSize: 14, fontFamily: FUENTE.texto, color: '#E8F1EC' }}>• {f}</Text>)}
+          {i.advertencias.map((a: string) => <Aviso key={a} tipo="aviso" texto={a} />)}
+        </View>
+      )}
+      {puntos.length > 0 && (
+        <TouchableOpacity accessibilityRole="button" onPress={() => setVerDetalle(!verDetalle)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 }}>
+          <Ionicons name={verDetalle ? 'chevron-up' : 'chevron-down'} size={16} color={COLOR.dorado} />
+          <Text style={{ fontFamily: FUENTE.textoFuerte, fontSize: 13, color: COLOR.dorado }}>{verDetalle ? 'Ocultar explicación' : 'Ver explicación completa'}</Text>
+        </TouchableOpacity>
+      )}
+      <Text style={{ color: '#C9DCD1', fontSize: 12, marginTop: 8, fontFamily: FUENTE.texto, lineHeight: 17 }}>{i.aclaracion}</Text>
     </View>
   );
 }
 
-type Capa = { clave: string; nombre: string; url: string; leyenda: string };
+// `claves`: muestras de color de la leyenda (como en un mapa), en lugar de explicarlo en una oración larga
+type Capa = { clave: string; nombre: string; url: string; leyenda: string; claves?: [string, string][] };
 
 /** Capas que se pueden dibujar sobre la foto de hoy: todas salen de los análisis del seguimiento. */
 function capasDe(s: any): Capa[] {
-  const c: Capa[] = [{ clave: 'foto', nombre: 'Foto', url: s.url_imagen_alineada, leyenda: 'Foto de hoy, alineada con la de referencia.' }];
-  if (s.url_mapa_calor) c.push({ clave: 'color', nombre: 'Color', url: s.url_mapa_calor, leyenda: 'Diferencia de color ENTRE las dos fotos (no el color de una sola): azul = igual, amarillo = cambio medio, rojo = cambio grande.' });
-  if (s.url_mapa_rojez) c.push({ clave: 'rojez', nombre: 'Rojez', url: s.url_mapa_rojez, leyenda: 'Rojo = zona más enrojecida que en la referencia; verde azulado = menos enrojecida. Sin color = sin cambio.' });
-  if (s.url_mapa_luminosidad) c.push({ clave: 'luz', nombre: 'Luz y pigmento', url: s.url_mapa_luminosidad, leyenda: 'Marrón = zona más oscura que en la referencia; blanco = más clara. Muestra solo cambios locales (el cambio parejo de luz se explica abajo).' });
-  if (s.url_imagen_manchas) c.push({ clave: 'manchas', nombre: 'Manchas', url: s.url_imagen_manchas, leyenda: 'Manchas: celeste = en la referencia, naranja = hoy.' });
-  if (s.url_imagen_lesiones) c.push({ clave: 'lesiones', nombre: 'Lesiones', url: s.url_imagen_lesiones, leyenda: 'Lesiones: rojo = nuevas, verde = persisten, amarillo punteado = ya no aparecen.' });
-  if (s.url_imagen_textura) c.push({ clave: 'textura', nombre: 'Textura', url: s.url_imagen_textura, leyenda: 'Textura: líneas en naranja, poros en celeste, brillo en blanco.' });
-  if (s.url_imagen_periorbital) c.push({ clave: 'ojeras', nombre: 'Ojeras', url: s.url_imagen_periorbital, leyenda: 'Ojeras: zona bajo el ojo (violeta) comparada con la mejilla (celeste).' });
+  const c: Capa[] = [{ clave: 'foto', nombre: 'Foto', url: s.url_imagen_alineada, leyenda: 'Foto de hoy, alineada con la de referencia' }];
+  if (s.url_mapa_calor) c.push({ clave: 'color', nombre: 'Color', url: s.url_mapa_calor, leyenda: 'Cuánto cambió el color entre las dos fotos', claves: [['#1E3CFF', 'igual'], ['#F0E614', 'cambio medio'], ['#D21E1E', 'cambio grande']] });
+  if (s.url_mapa_rojez) c.push({ clave: 'rojez', nombre: 'Rojez', url: s.url_mapa_rojez, leyenda: 'Enrojecimiento comparado con la referencia', claves: [['#D7323C', 'más roja'], ['#28A096', 'menos roja']] });
+  if (s.url_mapa_luminosidad) c.push({ clave: 'luz', nombre: 'Luz y pigmento', url: s.url_mapa_luminosidad, leyenda: 'Zonas que cambiaron de tono', claves: [['#5A283C', 'más oscura'], ['#FFFFFF', 'más clara']] });
+  if (s.url_imagen_manchas) c.push({ clave: 'manchas', nombre: 'Manchas', url: s.url_imagen_manchas, leyenda: 'Manchas detectadas', claves: [['#28C8E6', 'antes'], ['#FF8C00', 'hoy'], ['#AAAAAA', 'piel analizada']] });
+  if (s.url_imagen_lesiones) c.push({ clave: 'lesiones', nombre: 'Lesiones', url: s.url_imagen_lesiones, leyenda: 'Regiones con aspecto de lesión', claves: [['#E62828', 'nuevas'], ['#3CB43C', 'persisten'], ['#F0D200', 'ya no aparecen']] });
+  if (s.url_imagen_textura) c.push({ clave: 'textura', nombre: 'Textura', url: s.url_imagen_textura, leyenda: 'Textura de la piel', claves: [['#FF8C00', 'líneas'], ['#28C8E6', 'poros'], ['#FFFFFF', 'brillo']] });
+  if (s.url_imagen_periorbital) c.push({ clave: 'ojeras', nombre: 'Ojeras', url: s.url_imagen_periorbital, leyenda: 'Ojeras: bajo el ojo comparado con la mejilla', claves: [['#C83CC8', 'bajo el ojo'], ['#28C8E6', 'mejilla']] });
   return c;
 }
 
@@ -513,7 +696,17 @@ export function ComparadorAntesDespues({ s, alto = 340 }: { s: any; alto?: numbe
           );
         })}
       </ScrollView>
-      <Text style={{ fontFamily: FUENTE.texto, fontSize: 12, color: COLOR.textoSuave, lineHeight: 17 }}>{actual.leyenda}</Text>
+      <Text style={{ fontFamily: FUENTE.textoFuerte, fontSize: 13, color: COLOR.texto }}>{actual.leyenda}</Text>
+      {actual.claves && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+          {actual.claves.map(([col, txt]) => (
+            <View key={txt} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: COLOR.fondo, borderRadius: 999, paddingVertical: 5, paddingHorizontal: 10 }}>
+              <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: col, borderWidth: 1, borderColor: 'rgba(0,0,0,0.15)' }} />
+              <Text style={{ fontFamily: FUENTE.textoMedio, fontSize: 12, color: COLOR.texto }}>{txt}</Text>
+            </View>
+          ))}
+        </View>
+      )}
       {['color', 'rojez', 'luz'].includes(actual.clave) && <ColorPorZona s={s} />}
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 }}>
         <Text style={{ fontFamily: FUENTE.texto, fontSize: 12, color: COLOR.textoSuave, flex: 1 }}>
@@ -553,8 +746,8 @@ export function Indicadores({ s }: { s: any }) {
   if (tn?.poros_cm2 != null && tr?.poros_cm2 != null) items.push({ nombre: 'Poros', valor: num(tn.poros_cm2, 0), fraccion: tn.poros_cm2 / 60, detalle: `por cm² en mejillas · antes ${num(tr.poros_cm2, 0)}` });
   if (tn?.brillo_pct != null && tr?.brillo_pct != null) items.push({ nombre: 'Brillo', valor: `${num(tn.brillo_pct)} %`, fraccion: tn.brillo_pct / 15, detalle: `de la zona T · antes ${num(tr.brillo_pct)} %` });
   if (s.porfirinas) items.push({ nombre: 'Porfirinas', valor: s.porfirinas.por_cm2 != null ? num(s.porfirinas.por_cm2, 2) : String(s.porfirinas.cantidad), fraccion: (s.porfirinas.por_cm2 ?? 0) / 2, detalle: s.porfirinas.por_cm2 != null ? 'por cm² (foto con luz UV)' : 'puntos (foto con luz UV)' });
-  if (s.valoracion_clinica?.iga != null) items.push({ nombre: 'IGA', valor: String(s.valoracion_clinica.iga), fraccion: s.valoracion_clinica.iga / 4, detalle: `${s.valoracion_clinica.iga_texto} · cargado por vos` });
-  if (s.valoracion_clinica?.mmasi != null) items.push({ nombre: 'mMASI', valor: num(s.valoracion_clinica.mmasi), fraccion: s.valoracion_clinica.mmasi / 24, detalle: 'melasma, de 0 a 24 · cargado por vos' });
+  if (s.valoracion_clinica?.iga != null) items.push({ nombre: 'Acné (IGA)', valor: String(s.valoracion_clinica.iga), fraccion: s.valoracion_clinica.iga / 4, detalle: `${s.valoracion_clinica.iga_texto} · cargado por vos` });
+  if (s.valoracion_clinica?.mmasi != null) items.push({ nombre: 'Melasma (mMASI)', valor: num(s.valoracion_clinica.mmasi), fraccion: s.valoracion_clinica.mmasi / 24, detalle: 'melasma, de 0 a 24 · cargado por vos' });
   if (s.lesiones_nueva != null) items.push({ nombre: 'Lesiones', valor: String(s.lesiones_nueva), fraccion: s.lesiones_nueva / 10, detalle: `${s.lesiones_nuevas} nuevas · ${s.lesiones_resueltas} ya no aparecen` });
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 12 }}>
@@ -578,8 +771,8 @@ const SERIES: Serie[] = [
   { clave: 'poros', nombre: 'Poros', titulo: 'Poros visibles por cm²', valor: (s) => s.textura_nueva?.poros_cm2 ?? null, fmt: (v) => num(v, 0) },
   { clave: 'brillo', nombre: 'Brillo', titulo: 'Brillo de la zona T', valor: (s) => s.textura_nueva?.brillo_pct ?? null, fmt: (v) => `${num(v)} %` },
   { clave: 'porfirinas', nombre: 'Porfirinas', titulo: 'Porfirinas por cm² (luz UV)', valor: (s) => s.porfirinas?.por_cm2 ?? null, fmt: (v) => num(v, 2) },
-  { clave: 'iga', nombre: 'IGA', titulo: 'IGA · acné (0 a 4, cargado por la profesional)', valor: (s) => s.valoracion_clinica?.iga ?? null, fmt: (v) => String(Math.round(v * 10) / 10) },
-  { clave: 'mmasi', nombre: 'mMASI', titulo: 'mMASI · melasma (0 a 24, cargado por la profesional)', valor: (s) => s.valoracion_clinica?.mmasi ?? null, fmt: (v) => num(v) },
+  { clave: 'iga', nombre: 'Acné', titulo: 'Gravedad del acné · IGA, de 0 a 4 (cargado por la profesional)', valor: (s) => s.valoracion_clinica?.iga ?? null, fmt: (v) => String(Math.round(v * 10) / 10) },
+  { clave: 'mmasi', nombre: 'Melasma', titulo: 'Extensión del melasma · mMASI, de 0 a 24 (cargado por la profesional)', valor: (s) => s.valoracion_clinica?.mmasi ?? null, fmt: (v) => num(v) },
   { clave: 'humedad', nombre: 'Hidratación', titulo: 'Hidratación (equipo de la profesional)', valor: (s) => s.valoracion_clinica?.humedad ?? null, fmt: (v) => num(v) },
   { clave: 'ph', nombre: 'pH', titulo: 'pH (equipo de la profesional)', valor: (s) => s.valoracion_clinica?.ph ?? null, fmt: (v) => num(v) },
   { clave: 'firmeza', nombre: 'Firmeza', titulo: 'Firmeza (equipo de la profesional)', valor: (s) => s.valoracion_clinica?.firmeza ?? null, fmt: (v) => num(v) },
@@ -650,8 +843,8 @@ export function GraficoEvolucion({ seguimientos }: { seguimientos: any[] }) {
         </View>
         {proyeccion != null && (
           <Text style={{ fontFamily: FUENTE.texto, fontSize: 12, color: COLOR.textoSuave, marginTop: 8, lineHeight: 17 }}>
-            Tendencia: si sigue como en las últimas {ult.length} consultas, en la próxima rondaría {serie.fmt(proyeccion)}. Es una proyección
-            matemática para orientarte, no un pronóstico clínico; no se incluye en el informe del paciente.
+            Si sigue la tendencia, la próxima rondaría <Text style={{ fontFamily: FUENTE.textoFuerte, color: COLOR.texto }}>{serie.fmt(proyeccion)}</Text>
+            {' '}· proyección matemática, no pronóstico clínico.
           </Text>
         )}
       </View>

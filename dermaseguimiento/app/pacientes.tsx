@@ -1,11 +1,49 @@
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { ActivityIndicator, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { Aviso, Boton, BotonIcono, Campo, Casilla, COLOR, Confirmar, Iniciales, Pantalla, Pildora, Puntito, Subtitulo, Tarjeta, Titulo, FUENTE } from '../components/ui';
+import { ActivityIndicator, Platform, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Aparecer, Aviso, Boton, BotonIcono, BannerMinimizado, Campo, Casilla, COLOR, Confirmar, Iniciales, Pantalla, Pildora, Puntito, SOMBRA, Subtitulo, Tarjeta, Titulo, FUENTE, Toast } from '../components/ui';
 import { api, cerrarSesion, mensaje } from '../lib/api';
 import { vincularUsuarioPush } from '../lib/push';
+import { useMoraMinimizado } from '../lib/mora';
 import { CampoFecha, haceAniosTexto, hoyTexto } from '../components/CampoFecha';
+
+/** Nombre sin el título profesional del principio («Dra. Ana Benítez» → «Ana Benítez»). */
+const sinTitulo = (completo?: string) => (completo ?? '').trim().replace(/^((dra?|lic|ing|mg|prof)\.?\s+)+/i, '');
+
+/** Primer apellido a partir del nombre completo («Ana María Pérez Gómez» → «Pérez»), para las iniciales. */
+const apellidoDe = (completo?: string) => {
+  const p = sinTitulo(completo).split(/\s+/);
+  return p.length >= 4 ? p[p.length - 2] : p.length > 1 ? p[p.length - 1] : '';
+};
+
+// Días antes del vencimiento en que aparece el banner (igual que el primer aviso del temporizador: 7, 3 y 1 día)
+const DIAS_BANNER = 7;
+
+/** Banner de vencimiento del plan: llamativo, arriba de todo, con acción directa y botón para cerrarlo. */
+function BannerVencimiento({ titulo, detalle, alCerrar }: { titulo: string; detalle: string; alCerrar?: () => void }) {
+  return (
+    <Aparecer estilo={{ backgroundColor: COLOR.primarioOscuro, borderRadius: 26, padding: 18, paddingTop: 16, marginBottom: 12, overflow: 'hidden' }}>
+      <View style={{ position: 'absolute', right: -30, top: -30, width: 120, height: 120, borderRadius: 60, backgroundColor: COLOR.primario }} />
+      {alCerrar && (
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Minimizar aviso" onPress={alCerrar}
+          style={{ position: 'absolute', top: 8, right: 8, width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}>
+          <Ionicons name="close" size={22} color={COLOR.tarjeta} />
+        </TouchableOpacity>
+      )}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6, paddingRight: 36 }}>
+        <Ionicons name="time-outline" size={18} color={COLOR.dorado} />
+        <Text style={{ fontFamily: FUENTE.textoFuerte, fontSize: 12, color: COLOR.dorado, letterSpacing: 0.5 }}>TU PLAN</Text>
+      </View>
+      <Text style={{ fontFamily: FUENTE.display, fontSize: 24, lineHeight: 27, color: COLOR.tarjeta, paddingRight: 36 }}>{titulo}</Text>
+      <Text style={{ fontFamily: FUENTE.texto, fontSize: 13, lineHeight: 18, color: '#D9E8DF', marginTop: 6 }}>{detalle}</Text>
+      <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/suscripcion')}
+        style={{ alignSelf: 'flex-start', marginTop: 14, backgroundColor: COLOR.fondo, borderRadius: 999, paddingVertical: 10, paddingHorizontal: 22 }}>
+        <Text style={{ fontFamily: FUENTE.tituloFuerte, fontSize: 14, color: COLOR.primarioOscuro }}>Renovar ahora</Text>
+      </TouchableOpacity>
+    </Aparecer>
+  );
+}
 
 type Paciente = {
   id: number; cedula: string; nombre: string; apellido: string; telefono: string | null; tiene_consentimiento: boolean;
@@ -42,6 +80,16 @@ export default function PacientesScreen() {
   const [total, setTotal] = useState(0);
   const [pagina, setPagina] = useState(1);
   const [cargando, setCargando] = useState(false);
+  // Lista por partes: al acercarse al final se pide la página siguiente (sin botón «Cargar más»)
+  const cargandoRef = useRef(false);
+  // Encabezado compacto: cuando el título «Pacientes» sale de la vista, queda fijo arriba, centrado, con la búsqueda
+  const [compacto, setCompacto] = useState(false);
+  const compactoRef = useRef(false);
+  // Mientras se escribe en la búsqueda de la barra fija, la barra no se va (si no, el campo desaparece y se cierra el teclado)
+  const focoFijo = useRef(false);
+  const ultimoY = useRef(0);
+  const tituloY = useRef(9999);
+  const scrollRef = useRef<ScrollView | null>(null);
   const [errorLista, setErrorLista] = useState<string | null>(null);
   const [estado, setEstado] = useState<Estado>('activos');
   const [creadoDesde, setCreadoDesde] = useState('');
@@ -62,16 +110,21 @@ export default function PacientesScreen() {
   const [revocarDe, setRevocarDe] = useState<Paciente | null>(null);
   const [reactivarDe, setReactivarDe] = useState<Paciente | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  // La ✕ del banner lo minimiza (nunca lo oculta). En mora, el estado se comparte con el banner de las demás pantallas.
+  const [vencMinimizado, setVencMinimizado] = useState(false);
+  const [moraMinimizado, setMoraMinimizado] = useMoraMinimizado();
 
   const cargarLista = useCallback(async (p = 1, texto = q, est: Estado = estado) => {
     if ((creadoDesde && !reFecha.test(creadoDesde)) || (creadoHasta && !reFecha.test(creadoHasta))) return setErrorLista('Las fechas deben tener el formato AAAA-MM-DD.');
     if (creadoDesde && creadoHasta && creadoDesde > creadoHasta) return setErrorLista('La fecha «desde» no puede ser posterior a «hasta».');
     setCargando(true);
+    cargandoRef.current = true;
     setErrorLista(null);
     const qs = `pagina=${p}&tamano=10&estado=${est}${texto.trim() ? `&q=${encodeURIComponent(texto.trim())}` : ''}`
       + `${creadoDesde ? `&creado_desde=${creadoDesde}` : ''}${creadoHasta ? `&creado_hasta=${creadoHasta}` : ''}`;
     const r = await api(`/pacientes?${qs}`);
     setCargando(false);
+    cargandoRef.current = false;
     if (!r.ok) return setErrorLista(mensaje(r));
     setItems((prev) => (p === 1 ? r.data.items : [...prev, ...r.data.items]));
     setTotal(r.data.total);
@@ -223,40 +276,132 @@ export default function PacientesScreen() {
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
   const vencida = susc && !susc.funciones_avanzadas;
 
-  return (
-    <Pantalla decorada>
-      <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginBottom: 6 }}>
-        <BotonIcono icono="card-outline" etiqueta={noLeidas ? `Suscripción, ${noLeidas} avisos` : 'Suscripción'} marca={noLeidas > 0} onPress={() => router.push('/suscripcion')} />
-        <BotonIcono icono="person-circle-outline" etiqueta="Mi cuenta" onPress={() => router.push('/cuenta')} />
-        {perfil?.rol === 'admin' && <BotonIcono icono="settings-outline" etiqueta="Administración" onPress={() => router.push('/admin')} />}
-        <BotonIcono icono="log-out-outline" etiqueta="Cerrar sesión" onPress={cerrarSesion} />
-      </View>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-        <Text style={{ flex: 1, fontFamily: FUENTE.display, fontSize: 30, lineHeight: 32, color: COLOR.texto, letterSpacing: -0.8 }}>¡Hola,{'\n'}{perfil?.nombre ?? ' '}!</Text>
-        <Puntito tam={76} />
-      </View>
-      {susc?.dias_restantes != null && susc.estado !== 'vencida' && susc.plan.periodicidad !== 'gratuito' && (
-        <Text style={{ color: COLOR.textoSuave, marginBottom: 4 }}>
-          {susc.es_prueba ? 'Período de prueba' : `Plan ${susc.plan.nombre}`}: vence el {new Date(susc.fecha_vencimiento + 'Z').toLocaleDateString('es-PY')} ({susc.dias_restantes} días)
-        </Text>
+  // Búsqueda mientras se escribe: espera a que la persona deje de tipear un momento y, si borra el texto, vuelve a la lista completa
+  const primeraBusqueda = useRef(true);
+  useEffect(() => {
+    if (primeraBusqueda.current) { primeraBusqueda.current = false; return; }
+    const t = setTimeout(() => cargarRef.current(1, q), q.trim() ? 400 : 0);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  // El banner desplegado ocupa el lugar de la tarjeta del perfil; al minimizarlo, la tarjeta vuelve a aparecer
+  const hayBanner = !!susc && susc.plan.periodicidad !== 'gratuito'
+    && (!!vencida || avisos.length > 0 || (susc.dias_restantes != null && susc.dias_restantes <= DIAS_BANNER));
+  const bannerEnMora = !!susc && (susc.estado === 'vencida' || !!vencida);
+  const bannerDesplegado = hayBanner && !(bannerEnMora ? moraMinimizado : vencMinimizado);
+
+  const alDesplazar = (y: number, alto: number, vista: number) => {
+    ultimoY.current = y;
+    const c = modo === 'lista' && (y > tituloY.current || focoFijo.current);
+    if (c !== compactoRef.current) { compactoRef.current = c; setCompacto(c); }
+    if (modo === 'lista' && alto - (y + vista) < 350 && items.length < total && !cargandoRef.current) cargarLista(pagina + 1);
+  };
+
+  const buscador = (chico: boolean) => (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: COLOR.tarjeta, borderRadius: 18, borderWidth: 1, borderColor: COLOR.bordeCampo, paddingLeft: 16, paddingRight: 6, marginBottom: chico ? 0 : 8 }}>
+      <Ionicons name="search" size={chico ? 18 : 20} color={COLOR.textoSuave} />
+      <TextInput value={q} onChangeText={setQ} onSubmitEditing={() => cargarLista(1)} returnKeyType="search" maxLength={80}
+        onFocus={chico ? () => { focoFijo.current = true; } : undefined}
+        onBlur={chico ? () => {
+          focoFijo.current = false;
+          const c = ultimoY.current > tituloY.current;
+          if (c !== compactoRef.current) { compactoRef.current = c; setCompacto(c); }
+        } : undefined}
+        autoFocus={false}
+        placeholder="Buscar por nombre, apellido o cédula" placeholderTextColor="#8A968F" accessibilityLabel="Buscar por cédula, nombre o apellido"
+        style={{ flex: 1, paddingVertical: chico ? 10 : 15, fontSize: 15, fontFamily: FUENTE.texto, color: COLOR.texto }} />
+      {q.length > 0 && (
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Borrar la búsqueda" onPress={() => setQ('')}
+          style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: COLOR.suave, alignItems: 'center', justifyContent: 'center' }}>
+          <Ionicons name="close" size={16} color={COLOR.primario} />
+        </TouchableOpacity>
       )}
-      {avisos.map((a) => <Aviso key={a} tipo="aviso" texto={a} />)}
-      {vencida && <Aviso tipo="aviso" texto="Tu plan no incluye el procesamiento de imágenes. Podés seguir consultando a tus pacientes; para procesar fotos, renová o elegí un plan Premium." />}
-      {info && <Aviso tipo="ok" texto={info} />}
+      <Boton texto="Buscar" variante="texto" onPress={() => cargarLista(1)} cargando={cargando && pagina === 1} />
+    </View>
+  );
+
+  const fijo = Platform.OS === 'web' ? ('fixed' as any) : 'absolute';
+  const encabezadoCompacto = modo === 'lista' && compacto ? (
+    <>
+      <Aparecer estilo={{ position: fijo, top: 0, left: 0, right: 0, zIndex: 50, alignItems: 'center', backgroundColor: COLOR.fondo,
+        paddingTop: 10, paddingBottom: 10, paddingHorizontal: 16, borderBottomWidth: 1, borderBottomColor: COLOR.borde, ...SOMBRA }}>
+        <View style={{ width: '100%', maxWidth: 600, gap: 8 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <View style={{ width: 40 }} />
+            <Text style={{ flex: 1, textAlign: 'center', fontFamily: FUENTE.titulo, fontSize: 18, color: COLOR.texto }}>Pacientes</Text>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Nuevo paciente" onPress={abrirNuevo}
+              style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: COLOR.primario, alignItems: 'center', justifyContent: 'center' }}>
+              <Ionicons name="person-add-outline" size={19} color={COLOR.tarjeta} />
+            </TouchableOpacity>
+          </View>
+          {buscador(true)}
+        </View>
+      </Aparecer>
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel="Volver arriba" onPress={() => scrollRef.current?.scrollTo({ y: 0, animated: true })}
+        style={{ position: fijo, right: 20, bottom: 24, zIndex: 50, width: 48, height: 48, borderRadius: 24, backgroundColor: COLOR.primario, alignItems: 'center', justifyContent: 'center', ...SOMBRA, shadowOpacity: 0.25 }}>
+        <Ionicons name="arrow-up" size={22} color={COLOR.tarjeta} />
+      </TouchableOpacity>
+    </>
+  ) : null;
+
+  return (
+    <Pantalla decorada sinBannerMora alDesplazar={alDesplazar} superpuesto={encabezadoCompacto} refScroll={scrollRef}>
+      {/* Banner de vencimiento: plan vencido, aviso sin leer del temporizador o pocos días restantes */}
+      {susc && susc.plan.periodicidad !== 'gratuito' && (vencida || avisos.length > 0 || (susc.dias_restantes != null && susc.dias_restantes <= DIAS_BANNER)) && (() => {
+        const enMora = susc.estado === 'vencida' || !!vencida;
+        const minimizado = enMora ? moraMinimizado : vencMinimizado;
+        const titulo = enMora ? 'Tu plan venció' : susc.dias_restantes === 0 ? 'Tu plan vence hoy'
+          : `${susc.es_prueba ? 'Tu prueba' : 'Tu plan'} vence en ${susc.dias_restantes} ${susc.dias_restantes === 1 ? 'día' : 'días'}`;
+        if (minimizado) {
+          return <BannerMinimizado texto={titulo} fondo={enMora ? '#7A2E1F' : COLOR.primarioOscuro} color={COLOR.tarjeta}
+            alExpandir={() => (enMora ? setMoraMinimizado(false) : setVencMinimizado(false))} accion="Renovar" alAccion={() => router.push('/suscripcion')} />;
+        }
+        return (
+          <BannerVencimiento
+            alCerrar={() => (enMora ? setMoraMinimizado(true) : setVencMinimizado(true))}
+            titulo={titulo}
+            detalle={enMora ? 'Tus pacientes y su historial siguen guardados. Para volver a analizar fotos, renová tu plan.'
+              : `Vence el ${new Date(susc.fecha_vencimiento + 'Z').toLocaleDateString('es-PY')}. Renová para seguir comparando fotos sin interrupciones.`}
+          />
+        );
+      })()}
+      {/* Encabezado: saludo con acceso al perfil (plan, cuenta, privacidad y cierre de sesión).
+          Mientras el banner está desplegado, lo tapa; al minimizarlo, vuelve. */}
+      {!bannerDesplegado && (
+      <Aparecer key="perfil">
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel={noLeidas ? `Perfil, ${noLeidas} avisos` : 'Perfil'} onPress={() => router.push('/perfil')}
+        style={{ backgroundColor: COLOR.tarjeta, borderRadius: 26, padding: 16, marginBottom: 14, flexDirection: 'row', alignItems: 'center', gap: 14, ...SOMBRA }}>
+        <View style={{ padding: 3, borderRadius: 999, borderWidth: 2, borderColor: COLOR.puntito }}>
+          <Iniciales nombre={sinTitulo(perfil?.nombre).split(' ')[0]} apellido={apellidoDe(perfil?.nombre)} tam={54} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontFamily: FUENTE.display, fontSize: 22, color: COLOR.texto }}>Hola, {sinTitulo(perfil?.nombre).split(' ')[0]}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 }}>
+            <Text style={{ fontFamily: FUENTE.textoFuerte, fontSize: 15, color: COLOR.primario }}>Perfil</Text>
+            <Ionicons name="chevron-forward" size={15} color={COLOR.primario} />
+            {noLeidas > 0 && <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: COLOR.aviso, marginLeft: 4 }} />}
+          </View>
+          {susc?.dias_restantes != null && susc.estado !== 'vencida' && susc.plan.periodicidad !== 'gratuito' && (
+            <Text style={{ fontFamily: FUENTE.texto, fontSize: 12, color: COLOR.textoSuave, marginTop: 4 }}>
+              {susc.es_prueba ? 'Prueba' : `Plan ${susc.plan.nombre}`} · {susc.dias_restantes} días
+            </Text>
+          )}
+        </View>
+        <Puntito tam={52} />
+      </TouchableOpacity>
+      </Aparecer>
+      )}
+      {vencida && susc?.plan.periodicidad === 'gratuito' && <Aviso tipo="aviso" texto="Tu plan no incluye el procesamiento de imágenes. Podés seguir consultando a tus pacientes; para procesar fotos, renová o elegí un plan Premium." />}
+      {info && <Toast key={info} texto={info} />}
 
       {modo === 'lista' ? (
         <>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 }}>
+          <View onLayout={(e) => { tituloY.current = e.nativeEvent.layout.y + e.nativeEvent.layout.height; }}
+            style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 }}>
             <Titulo>Pacientes</Titulo>
             <Boton texto="Nuevo" icono="person-add-outline" onPress={abrirNuevo} estilo={{ minHeight: 44, paddingVertical: 10, marginBottom: 8 }} />
           </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: COLOR.tarjeta, borderRadius: 18, borderWidth: 1, borderColor: COLOR.bordeCampo, paddingLeft: 16, paddingRight: 6, marginBottom: 8 }}>
-            <Ionicons name="search" size={20} color={COLOR.textoSuave} />
-            <TextInput value={q} onChangeText={setQ} onSubmitEditing={() => cargarLista(1)} returnKeyType="search" maxLength={80}
-              placeholder="Buscar por nombre, apellido o cédula" placeholderTextColor="#8A968F" accessibilityLabel="Buscar por cédula, nombre o apellido"
-              style={{ flex: 1, paddingVertical: 15, fontSize: 15, fontFamily: FUENTE.texto, color: COLOR.texto }} />
-            <Boton texto="Buscar" variante="texto" onPress={() => cargarLista(1)} cargando={cargando && pagina === 1} />
-          </View>
+          {buscador(false)}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 4 }}>
             {ESTADOS.map(([id, t]) => (
               <TouchableOpacity key={id} onPress={() => cambiarEstado(id)} accessibilityRole="button" accessibilityLabel={`Ver pacientes: ${t}`}
@@ -321,9 +466,10 @@ export default function PacientesScreen() {
               )}
             </Tarjeta>
           ))}
-          {cargando && pagina > 1 && <ActivityIndicator color={COLOR.primario} />}
-          {items.length < total && (
-            <Boton texto={`Cargar más (${items.length} de ${total})`} icono="chevron-down" variante="secundario" onPress={() => cargarLista(pagina + 1)} />
+          {/* Carga por partes: ruedita chica mientras llega la página siguiente */}
+          {cargando && pagina >= 1 && items.length > 0 && <ActivityIndicator size="small" color={COLOR.primario} style={{ marginVertical: 18 }} />}
+          {!cargando && items.length > 0 && items.length >= total && total > 10 && (
+            <Text style={{ textAlign: 'center', fontFamily: FUENTE.texto, fontSize: 13, color: COLOR.textoSuave, marginVertical: 14 }}>Estos son tus {total} pacientes</Text>
           )}
         </>
       ) : (

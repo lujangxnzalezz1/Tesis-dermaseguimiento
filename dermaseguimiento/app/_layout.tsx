@@ -16,9 +16,16 @@ const RUTAS_SOLO_ADMIN = new Set(['admin']);
 
 export default function RootLayout() {
   const [listo, setListo] = useState(false);
-  const [fuentes] = useFonts({
+  const [fuentesCargadas, errorFuentes] = useFonts({
     BricolageGrotesque_800ExtraBold, Manrope_400Regular, Manrope_500Medium, Manrope_600SemiBold, Manrope_700Bold, Manrope_800ExtraBold,
   });
+  // Si las fuentes fallan o tardan (algunos navegadores), la app sigue con la fuente del sistema.
+  const [esperaVencida, setEsperaVencida] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setEsperaVencida(true), 3000);
+    return () => clearTimeout(t);
+  }, []);
+  const fuentes = fuentesCargadas || !!errorFuentes || esperaVencida;
   const segmentos = useSegments();
   const navegacion = useRootNavigationState();
 
@@ -56,11 +63,12 @@ export default function RootLayout() {
       <Stack.Screen name="recuperar" options={{ title: 'Recuperar contraseña' }} />
       <Stack.Screen name="restablecer" options={{ title: 'Nueva contraseña' }} />
       <Stack.Screen name="privacidad" options={{ title: 'Política de privacidad' }} />
-      <Stack.Screen name="pacientes" options={{ title: 'Pacientes', headerBackVisible: false }} />
+      <Stack.Screen name="pacientes" options={{ title: 'Pacientes', headerShown: false }} />
       <Stack.Screen name="procesamiento" options={{ title: 'Nuevo seguimiento' }} />
       <Stack.Screen name="captura" options={{ title: 'Tomar foto con guía' }} />
       <Stack.Screen name="historial" options={{ title: 'Historial' }} />
       <Stack.Screen name="suscripcion" options={{ title: 'Suscripción' }} />
+      <Stack.Screen name="perfil" options={{ title: 'Perfil' }} />
       <Stack.Screen name="cuenta" options={{ title: 'Mi cuenta' }} />
       <Stack.Screen name="sus" options={{ title: 'Encuesta de usabilidad' }} />
       <Stack.Screen name="admin" options={{ title: 'Administración' }} />

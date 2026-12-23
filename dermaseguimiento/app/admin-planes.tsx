@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
-import { Aviso, Boton, Campo, Casilla, COLOR, Confirmar, FUENTE, Pantalla, Tarjeta, Titulo } from '../components/ui';
+import { Aviso, Boton, Campo, Casilla, COLOR, Confirmar, FUENTE, Pantalla, Tarjeta, Titulo, Toast } from '../components/ui';
 import { api, mensaje } from '../lib/api';
 import { PERIODICIDAD, Plan, precioPlan } from '../lib/planes';
 
@@ -29,7 +29,7 @@ export default function AdminPlanesScreen() {
         Lo que guardes acá es lo que ve el público en la página de planes y lo que se cobra en los pagos nuevos. Los pagos ya iniciados conservan su importe.
       </Text>
       {error && <Aviso tipo="error" texto={error} />}
-      {info && <Aviso tipo="ok" texto={info} />}
+      {info && <Toast key={info} texto={info} />}
       {(planes ?? []).map((p) => editando === p.codigo ? (
         <EditorPlan key={p.codigo} plan={p} onCancelar={() => setEditando(null)}
           onGuardado={(m) => { setEditando(null); setError(null); setInfo(m); cargar(); }} />

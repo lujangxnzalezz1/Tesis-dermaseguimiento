@@ -5,7 +5,7 @@
 set -e
 cd "$(dirname "$0")"
 mkdir -p certs
-IP=$(ipconfig getifaddr en0 || ipconfig getifaddr en1)
+IP=${1:-$(ipconfig getifaddr en0 || ipconfig getifaddr en1)}
 [ -z "$IP" ] && { echo "No se encontró la IP de la red."; exit 1; }
 
 if [ ! -f certs/ca.key ]; then
@@ -18,7 +18,7 @@ fi
 
 openssl genrsa -out certs/servidor.key 2048 2>/dev/null
 openssl req -new -key certs/servidor.key -out certs/servidor.csr -subj "/CN=$IP" 2>/dev/null
-printf "subjectAltName=IP:%s,IP:127.0.0.1,DNS:localhost\nextendedKeyUsage=serverAuth\nkeyUsage=critical,digitalSignature,keyEncipherment\nbasicConstraints=CA:FALSE\n" "$IP" > certs/ext.cnf
+printf "subjectAltName=IP:%s,IP:127.0.0.1,DNS:localhost,DNS:%s.sslip.io,DNS:%s.local\nextendedKeyUsage=serverAuth\nkeyUsage=critical,digitalSignature,keyEncipherment\nbasicConstraints=CA:FALSE\n" "$IP" "$(echo $IP | tr . -)" "$(scutil --get LocalHostName | tr A-Z a-z)" > certs/ext.cnf
 openssl x509 -req -in certs/servidor.csr -CA certs/DermaSeguimiento-CA.pem -CAkey certs/ca.key -CAcreateserial \
   -out certs/servidor.crt -days 365 -sha256 -extfile certs/ext.cnf 2>/dev/null
 echo "$IP" > certs/ip_actual

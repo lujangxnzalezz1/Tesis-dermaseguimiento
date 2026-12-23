@@ -75,7 +75,7 @@ export function ValoracionClinica({ seguimientoId, inicial, alGuardar }: { segui
 
   return (
     <Caja titulo="Valoración clínica" ayuda="Escalas y mediciones que cargás vos; salen en el informe." abierta={abierta} onAlternar={() => setAbierta(!abierta)}>
-      <Text style={estilos.etiqueta}>IGA · acné (0 a 4)</Text>
+      <Text style={estilos.etiqueta}>Gravedad del acné (escala IGA, de 0 a 4)</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
         {IGA.map((t, i) => {
           const sel = iga === i;
@@ -91,7 +91,7 @@ export function ValoracionClinica({ seguimientoId, inicial, alGuardar }: { segui
       <TouchableOpacity accessibilityRole="checkbox" accessibilityState={{ checked: usarMasi }} onPress={() => { setUsarMasi(!usarMasi); cambio(); }}
         style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14, minHeight: 44 }}>
         <Ionicons name={usarMasi ? 'checkbox' : 'square-outline'} size={24} color={COLOR.primario} />
-        <Text style={{ fontFamily: FUENTE.textoFuerte, color: COLOR.texto }}>mMASI · melasma</Text>
+        <Text style={{ fontFamily: FUENTE.textoFuerte, color: COLOR.texto }}>Extensión del melasma (escala mMASI)</Text>
         {usarMasi && <Text style={{ marginLeft: 'auto', fontFamily: FUENTE.titulo, fontSize: 18, color: COLOR.primario }}>{num(total)} / 24</Text>}
       </TouchableOpacity>
       {usarMasi && REGIONES_MASI.map(([k, nombre]) => (

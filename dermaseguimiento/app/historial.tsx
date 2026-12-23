@@ -1,12 +1,22 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
-import { Aviso, Boton, BotonInforme, COLOR, ComparadorAntesDespues, FUENTE, GraficoEvolucion, ImagenProtegida, Iniciales, Indicadores, Interpretacion, Pantalla, ResumenLesiones, ResumenManchas, ResumenTextura, ResumenOjeras, Subtitulo, Tarjeta } from '../components/ui';
-import { FotoUV, Recomendaciones, ValoracionClinica } from '../components/clinico';
+import { Aparecer, Aviso, Boton, BotonInforme, COLOR, FUENTE, GraficoEvolucion, ImagenProtegida, Iniciales, Pantalla, Pildora, SOMBRA, Tarjeta, num } from '../components/ui';
+import { AnalisisSeguimiento } from '../components/analisis';
 import { api, fechaCorta, mensaje } from '../lib/api';
 import { CampoFecha, hoyTexto } from '../components/CampoFecha';
 
 const TAM = 10;
+
+/** Dato breve del resumen de cada consulta (valor grande y nombre chico). */
+function Dato({ valor, nombre }: { valor: string; nombre: string }) {
+  return (
+    <View style={{ flex: 1, backgroundColor: COLOR.fondo, borderRadius: 16, paddingVertical: 10, alignItems: 'center' }}>
+      <Text style={{ fontFamily: FUENTE.tituloFuerte, fontSize: 17, color: COLOR.texto }}>{valor}</Text>
+      <Text style={{ fontFamily: FUENTE.textoMedio, fontSize: 11, color: COLOR.textoSuave }}>{nombre}</Text>
+    </View>
+  );
+}
 
 export default function HistorialScreen() {
   const { pacienteId, nombre, apellido } = useLocalSearchParams<{ pacienteId: string; nombre: string; apellido: string }>();
@@ -18,7 +28,9 @@ export default function HistorialScreen() {
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [verFiltros, setVerFiltros] = useState(false);
-  const [detalle, setDetalle] = useState<Set<number>>(new Set());
+  // La consulta más reciente se muestra abierta; las demás, como resumen (se abren al tocar «Ver análisis»)
+  const [abiertos, setAbiertos] = useState<Set<number>>(new Set());
+  const [cerrados, setCerrados] = useState<Set<number>>(new Set());
   const actualizar = (nuevo: any) => setItems((xs) => xs.map((x) => (x.id === nuevo.id ? nuevo : x)));
   const pacienteActual = useRef(pacienteId);
   pacienteActual.current = pacienteId;
@@ -75,32 +87,40 @@ export default function HistorialScreen() {
       {error && <Aviso tipo="error" texto={error} />}
       {cargando && <ActivityIndicator size="large" color={COLOR.primario} style={{ marginVertical: 16 }} />}
       {!cargando && !error && items.length === 0 && <Text style={{ textAlign: 'center', color: COLOR.textoSuave, marginTop: 24, fontFamily: FUENTE.texto }}>No hay seguimientos para mostrar.</Text>}
-      {items.map((s) => (
-        <View key={s.id} style={{ marginTop: 18 }}>
-          <Subtitulo>{fechaCorta(s.fecha)}</Subtitulo>
-          <ComparadorAntesDespues s={s} alto={300} />
-          <Interpretacion s={s} />
-          <Indicadores s={s} />
-          <ValoracionClinica alGuardar={actualizar} seguimientoId={s.id} inicial={s.valoracion_clinica} />
-          <FotoUV alGuardar={actualizar} seguimientoId={s.id} s={s} />
-          <Recomendaciones seguimientoId={s.id} inicial={s.recomendaciones} />
-          <BotonInforme seguimientoId={s.id} />
-          <Boton texto={detalle.has(s.id) ? 'Ocultar detalle técnico' : 'Ver detalle técnico'} icono={detalle.has(s.id) ? 'chevron-up' : 'chevron-down'} variante="texto"
-            onPress={() => setDetalle((d) => { const n = new Set(d); if (n.has(s.id)) n.delete(s.id); else n.add(s.id); return n; })} />
-          {detalle.has(s.id) && (
-            <Tarjeta>
-              <Text style={{ color: COLOR.textoSuave, fontFamily: FUENTE.texto }}>Puntos faciales: {s.landmarks_referencia} / {s.landmarks_nueva}</Text>
-              <Subtitulo>Análisis colorimétrico (CIE L*a*b*)</Subtitulo>
-              <Text style={{ fontFamily: FUENTE.texto, color: COLOR.texto }}>Delta E promedio (CIE76): {s.delta_e_promedio.toFixed(2)} — cambio {s.interpretacion?.magnitud_color ?? ''}</Text>
-              <ImagenProtegida url={s.url_mapa_calor} />
-              <ResumenLesiones s={s} />
-              <ResumenOjeras s={s} />
-              <ResumenManchas s={s} />
-              <ResumenTextura s={s} />
-            </Tarjeta>
-          )}
-        </View>
-      ))}
+      {items.map((s, i) => {
+        const abierto = abiertos.has(s.id) || (i === 0 && !cerrados.has(s.id));
+        const alternar = () => {
+          if (abierto) { setCerrados((c) => new Set(c).add(s.id)); setAbiertos((a) => { const n = new Set(a); n.delete(s.id); return n; }); }
+          else { setAbiertos((a) => new Set(a).add(s.id)); setCerrados((c) => { const n = new Set(c); n.delete(s.id); return n; }); }
+        };
+        return (
+          <Aparecer key={s.id} estilo={{ marginTop: 16, backgroundColor: COLOR.tarjeta, borderRadius: 28, padding: 16, ...SOMBRA }}>
+            {/* Resumen de la consulta: siempre visible */}
+            <View style={{ flexDirection: 'row', gap: 14, alignItems: 'center' }}>
+              <View style={{ width: 64, height: 64, borderRadius: 18, overflow: 'hidden', backgroundColor: COLOR.arena }}>
+                <ImagenProtegida url={s.url_imagen_alineada} estilo={{ width: 64, height: 64, marginTop: 0, borderRadius: 0 }} />
+              </View>
+              <View style={{ flex: 1, gap: 4 }}>
+                <Text style={{ fontFamily: FUENTE.textoMedio, fontSize: 12, color: COLOR.textoSuave }}>
+                  {i === 0 ? 'Última consulta' : `Consulta anterior`}
+                </Text>
+                <Text style={{ fontFamily: FUENTE.titulo, fontSize: 18, color: COLOR.texto }}>{fechaCorta(s.fecha)}</Text>
+                {s.interpretacion?.magnitud_color ? <Pildora texto={`Cambio ${s.interpretacion.magnitud_color}`} icono="color-palette-outline" /> : null}
+              </View>
+            </View>
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 14 }}>
+              <Dato valor={num(s.delta_e_promedio)} nombre="Color (ΔE)" />
+              {s.manchas_pct_nueva != null && <Dato valor={`${num(s.manchas_pct_nueva)} %`} nombre="Manchas" />}
+              {s.lesiones_nueva != null && <Dato valor={String(s.lesiones_nueva)} nombre="Lesiones" />}
+            </View>
+            {/* Acciones a la vista: ver el análisis y descargar el informe */}
+            <BotonInforme seguimientoId={s.id} texto="Descargar informe PDF" variante="primario" estilo={{ marginTop: 14 }} />
+            <Boton texto={abierto ? 'Ocultar análisis' : 'Ver análisis completo'} icono={abierto ? 'chevron-up' : 'eye-outline'} variante="secundario" onPress={alternar} estilo={{ marginTop: 8 }} />
+
+            {abierto && <AnalisisSeguimiento s={s} alActualizar={actualizar} />}
+          </Aparecer>
+        );
+      })}
       {items.length > 0 && items.length % TAM === 0 && !cargando && (
         <Boton texto="Cargar más" icono="chevron-down" variante="secundario" onPress={() => cargar(pagina + 1)} />
       )}

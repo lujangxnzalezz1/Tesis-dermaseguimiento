@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Text } from 'react-native';
-import { Aviso, Boton, Campo, Casilla, COLOR, Pantalla, ReglasPassword, Subtitulo, Tarjeta, Titulo, FUENTE } from '../components/ui';
+import { Aviso, Boton, Campo, Casilla, COLOR, Pantalla, ReglasPassword, Subtitulo, Tarjeta, Titulo, FUENTE, Toast } from '../components/ui';
 import { api, cerrarSesion, mensaje } from '../lib/api';
 import { borrarToken } from '../lib/auth';
 import { avisar } from '../lib/dialogo';
@@ -66,7 +66,7 @@ export default function CuentaScreen() {
       )}
       <Subtitulo>Cambiar contraseña</Subtitulo>
       {error && <Aviso tipo="error" texto={error} />}
-      {ok && <Aviso tipo="ok" texto={ok} />}
+      {ok && <Toast key={ok} texto={ok} />}
       <Campo etiqueta="Contraseña actual" value={actual} onChangeText={setActual} secureTextEntry maxLength={128} />
       <Campo etiqueta="Contraseña nueva" value={nueva} onChangeText={setNueva} secureTextEntry maxLength={128} />
       <ReglasPassword reglas={reglas} />
