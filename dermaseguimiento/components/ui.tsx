@@ -10,6 +10,7 @@ import {
   Modal,
   PanResponder,
   Platform,
+  Pressable,
   ScrollView,
   StyleProp,
   StyleSheet,
@@ -345,7 +346,8 @@ export function Aviso({ tipo, texto }: { tipo: 'error' | 'ok' | 'aviso' | 'info'
 
 /** Aviso flotante y temporal (confirmaciones como «Paciente registrado» o «Pago aprobado»): baja desde arriba
  *  de la pantalla y se va solo a los pocos segundos. Las instrucciones que hay que leer siguen usando Aviso. */
-export function Toast({ texto, duracion = 4000 }: { texto: string; duracion?: number }) {
+/** Aviso emergente temporal: «ok» confirma una acción; «aviso» avisa algo que el plan no incluye (se va solo, un poco más tarde). */
+export function Toast({ texto, tipo = 'ok', duracion = tipo === 'aviso' ? 6000 : 4000 }: { texto: string; tipo?: 'ok' | 'aviso'; duracion?: number }) {
   const v = useRef(new Animated.Value(0)).current;
   const [visible, setVisible] = useState(true);
   useEffect(() => {
@@ -368,8 +370,8 @@ export function Toast({ texto, duracion = 4000 }: { texto: string; duracion?: nu
       <View style={{ maxWidth: 520, width: '100%', flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: COLOR.tarjeta,
         borderRadius: 20, paddingVertical: 14, paddingHorizontal: 16, borderWidth: 1, borderColor: COLOR.borde,
         shadowColor: '#000', shadowOpacity: 0.22, shadowRadius: 22, shadowOffset: { width: 0, height: 10 }, elevation: 8 }}>
-        <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: COLOR.ok, alignItems: 'center', justifyContent: 'center' }}>
-          <Ionicons name="checkmark" size={20} color={COLOR.tarjeta} />
+        <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: tipo === 'aviso' ? COLOR.aviso : COLOR.ok, alignItems: 'center', justifyContent: 'center' }}>
+          <Ionicons name={tipo === 'aviso' ? 'lock-closed' : 'checkmark'} size={tipo === 'aviso' ? 16 : 20} color={COLOR.tarjeta} />
         </View>
         <Text style={{ flex: 1, fontFamily: FUENTE.textoFuerte, fontSize: 15, lineHeight: 20, color: COLOR.texto }}>{texto}</Text>
       </View>
@@ -403,6 +405,121 @@ export function Confirmar({
         </View>
       </View>
     </Modal>
+  );
+}
+
+/** Hoja que sube desde abajo, cerca de donde tocó el usuario. Mientras está abierta no se puede desplazar lo de atrás;
+ *  se cierra deslizándola hacia abajo, tocando el fondo oscuro o con un botón propio. */
+export function HojaInferior({ visible, onCerrar, children }: { visible: boolean; onCerrar: () => void; children: ReactNode }) {
+  const FUERA = 700;
+  const y = useRef(new Animated.Value(FUERA)).current;
+  const [montada, setMontada] = useState(visible);
+  useEffect(() => {
+    if (visible) {
+      setMontada(true);
+      y.setValue(FUERA);
+      Animated.spring(y, { toValue: 0, speed: 14, bounciness: 4, useNativeDriver: NATIVO }).start();
+      // Seguro por si el navegador no anima: la hoja queda en su lugar igual
+      const t = setTimeout(() => { y.stopAnimation(); y.setValue(0); }, 700);
+      return () => clearTimeout(t);
+    }
+    if (!montada) return;
+    Animated.timing(y, { toValue: FUERA, duration: 220, useNativeDriver: NATIVO }).start(() => setMontada(false));
+    const t = setTimeout(() => setMontada(false), 500);
+    return () => clearTimeout(t);
+  }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // En el navegador, lo de atrás no se mueve mientras la hoja está abierta
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !montada) return;
+    const antes = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = antes; };
+  }, [montada]);
+
+  const arrastre = useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => false,
+    onMoveShouldSetPanResponder: (_, g) => g.dy > 6 && Math.abs(g.dy) > Math.abs(g.dx),
+    onPanResponderMove: (_, g) => y.setValue(Math.max(0, g.dy)),
+    onPanResponderRelease: (_, g) => {
+      if (g.dy > 90 || g.vy > 0.8) onCerrar();
+      else Animated.spring(y, { toValue: 0, speed: 16, bounciness: 4, useNativeDriver: NATIVO }).start();
+    },
+    onPanResponderTerminate: () => Animated.spring(y, { toValue: 0, useNativeDriver: NATIVO }).start(),
+  }), [y, onCerrar]);
+
+  // En el navegador (iPhone incluido) el arrastre se lee con eventos de puntero: más confiable que el sistema de gestos
+  const contenido = useRef<any>(null);
+  useEffect(() => {
+    const nodo: HTMLElement | null = contenido.current;
+    if (Platform.OS !== 'web' || !montada || !nodo?.addEventListener) return;
+    let inicio: number | null = null, ultimo = 0, tiempo = 0, arrastrando = false;
+    const abajo = (e: PointerEvent) => { inicio = e.clientY; ultimo = e.clientY; tiempo = e.timeStamp; arrastrando = false; };
+    const mover = (e: PointerEvent) => {
+      if (inicio == null) return;
+      const dy = e.clientY - inicio;
+      if (!arrastrando && dy > 6) { arrastrando = true; try { nodo.setPointerCapture(e.pointerId); } catch {} }
+      if (arrastrando) { y.setValue(Math.max(0, dy)); e.preventDefault(); }
+      ultimo = e.clientY; tiempo = e.timeStamp;
+    };
+    const arriba = (e: PointerEvent) => {
+      if (inicio == null) return;
+      const dy = e.clientY - inicio;
+      const rapido = e.timeStamp - tiempo < 80 && e.clientY - ultimo > 4;
+      inicio = null;
+      if (!arrastrando) return;
+      arrastrando = false;
+      if (dy > 90 || rapido) onCerrar();
+      else Animated.spring(y, { toValue: 0, speed: 16, bounciness: 4, useNativeDriver: NATIVO }).start();
+    };
+    nodo.addEventListener('pointerdown', abajo);
+    nodo.addEventListener('pointermove', mover);
+    nodo.addEventListener('pointerup', arriba);
+    nodo.addEventListener('pointercancel', arriba);
+    return () => {
+      nodo.removeEventListener('pointerdown', abajo);
+      nodo.removeEventListener('pointermove', mover);
+      nodo.removeEventListener('pointerup', arriba);
+      nodo.removeEventListener('pointercancel', arriba);
+    };
+  }, [montada, y, onCerrar]);
+
+  if (!montada) return null;
+  const opacidad = y.interpolate({ inputRange: [0, 400], outputRange: [1, 0], extrapolate: 'clamp' });
+  return (
+    <Modal visible transparent animationType="none" onRequestClose={onCerrar}>
+      <View style={[{ flex: 1, justifyContent: 'flex-end' }, Platform.OS === 'web' && ({ touchAction: 'none', overscrollBehavior: 'contain' } as any)]}>
+        <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: '#1F3A2F88', opacity: opacidad }]}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Cerrar" style={{ flex: 1 }} onPress={onCerrar} />
+        </Animated.View>
+        <Animated.View {...(Platform.OS === 'web' ? {} : arrastre.panHandlers)} accessibilityViewIsModal
+          style={{ transform: [{ translateY: y }], width: '100%', maxWidth: 640, alignSelf: 'center', backgroundColor: COLOR.tarjeta,
+            borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 20, paddingTop: 10, paddingBottom: 34,
+            shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 24, shadowOffset: { width: 0, height: -6 }, elevation: 12 }}>
+          <View ref={contenido} style={Platform.OS === 'web' ? ({ touchAction: 'none', userSelect: 'none' } as any) : undefined}>
+            <View style={{ alignSelf: 'center', width: 44, height: 5, borderRadius: 3, backgroundColor: COLOR.borde, marginBottom: 18 }} />
+            {children}
+          </View>
+        </Animated.View>
+      </View>
+    </Modal>
+  );
+}
+
+/** Hoja que explica que el plan no incluye una función y lleva a ver los planes. */
+export function HojaPlan({ visible, titulo, mensaje, onCerrar }: { visible: boolean; titulo: string; mensaje: string; onCerrar: () => void }) {
+  return (
+    <HojaInferior visible={visible} onCerrar={onCerrar}>
+      <View style={{ alignItems: 'center' }}>
+        <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: '#F6E7DA', alignItems: 'center', justifyContent: 'center', marginBottom: 14 }}>
+          <Ionicons name="lock-closed" size={26} color={COLOR.aviso} />
+        </View>
+        <Text style={{ fontFamily: FUENTE.titulo, fontSize: 20, color: COLOR.texto, textAlign: 'center' }}>{titulo}</Text>
+        <Text style={{ fontFamily: FUENTE.texto, fontSize: 15, lineHeight: 22, color: COLOR.textoSuave, textAlign: 'center', marginTop: 8, marginBottom: 18 }}>{mensaje}</Text>
+      </View>
+      <Boton texto="Ver planes y suscripción" icono="card-outline" onPress={() => { onCerrar(); router.push('/suscripcion'); }} />
+      <Boton texto="Ahora no" variante="texto" estilo={{ marginTop: 4 }} onPress={onCerrar} />
+    </HojaInferior>
   );
 }
 
@@ -514,13 +631,14 @@ export function ResumenOjeras({ s }: { s: any }) {
 export function BotonInforme({ seguimientoId, texto = 'Descargar informe para el paciente (PDF)', variante = 'secundario', estilo }: {
   seguimientoId: number; texto?: string; variante?: 'primario' | 'secundario'; estilo?: StyleProp<ViewStyle>;
 }) {
-  const [estado, setEstado] = useState<{ cargando?: boolean; error?: string }>({});
+  const [estado, setEstado] = useState<{ cargando?: boolean; error?: string; sinPlan?: number }>({});
   const descargar = async () => {
     if (Platform.OS !== 'web') return setEstado({ error: 'El informe en PDF se descarga desde la versión web de la app.' });
     setEstado({ cargando: true });
     try {
       const r = await fetch(`${API_URL}/seguimientos/${seguimientoId}/informe.pdf`, { headers: { Authorization: `Bearer ${obtenerToken()}` } });
-      if (!r.ok) return setEstado({ error: r.status === 402 ? 'El informe en PDF es parte del plan Premium.' : 'No pudimos generar el informe. Intentá de nuevo.' });
+      if (r.status === 402) return setEstado({ sinPlan: Date.now() });
+      if (!r.ok) return setEstado({ error: 'No pudimos generar el informe. Intentá de nuevo.' });
       const nombre = /filename="([^"]+)"/.exec(r.headers.get('content-disposition') || '')?.[1] || 'informe.pdf';
       const url = URL.createObjectURL(await r.blob());
       const a = document.createElement('a');
@@ -535,6 +653,8 @@ export function BotonInforme({ seguimientoId, texto = 'Descargar informe para el
     <View style={[{ marginTop: 8 }, estilo]}>
       <Boton texto={texto} icono="document-text-outline" variante={variante} cargando={estado.cargando} onPress={descargar} />
       {estado.error && <Text style={{ color: COLOR.error, marginTop: 4 }}>{estado.error}</Text>}
+      <HojaPlan visible={!!estado.sinPlan} titulo="El informe en PDF es parte del plan Premium"
+        mensaje="Con Premium podés descargar el informe para entregarle al paciente." onCerrar={() => setEstado({})} />
     </View>
   );
 }

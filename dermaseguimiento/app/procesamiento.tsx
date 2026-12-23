@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { ComponentProps, ReactNode } from 'react';
 import { Image, Platform, Text, View } from 'react-native';
 import { avisar, elegirOrigenFoto } from '../lib/dialogo';
-import { Aparecer, Aviso, Boton, BotonInforme, ImagenProtegida, Iniciales, Pantalla, Pildora, SOMBRA, COLOR, FUENTE } from '../components/ui';
+import { Aparecer, Aviso, Boton, BotonInforme, ImagenProtegida, Iniciales, Pantalla, Pildora, HojaPlan, SOMBRA, COLOR, FUENTE } from '../components/ui';
 import { AnalisisSeguimiento } from '../components/analisis';
 import { api, fechaCorta, mensaje } from '../lib/api';
 import { tomarFotoPendiente } from '../lib/capturaStore';
@@ -78,6 +78,7 @@ export default function ProcesamientoScreen() {
   const [procesando, setProcesando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sinPlan, setSinPlan] = useState(false);
+  const [hojaPlan, setHojaPlan] = useState(false);
   const [res, setRes] = useState<any>(null);
   const [base, setBase] = useState<{ url: string; fecha: string } | null>(null);
 
@@ -122,7 +123,8 @@ export default function ProcesamientoScreen() {
     const r = await api('/procesar-seguimiento', { method: 'POST', multipart: fd });
     setProcesando(false);
     if (!r.ok) {
-      setSinPlan(r.status === 402);
+      // Plan sin análisis de fotos: hoja desde abajo (donde está el botón que tocó) y queda el acceso a los planes arriba
+      if (r.status === 402) { setSinPlan(true); return setHojaPlan(true); }
       return setError(mensaje(r, 'No se pudo procesar. Intentá de nuevo.'));
     }
     setRes(r.data);
@@ -140,6 +142,8 @@ export default function ProcesamientoScreen() {
         </View>
       </View>
       {error && <Aviso tipo="error" texto={error} />}
+      <HojaPlan visible={hojaPlan} titulo="Tu plan no incluye el análisis de fotos"
+        mensaje="Tus pacientes y fotos siguen guardados. Para analizar y comparar, renová o elegí un plan Premium." onCerrar={() => setHojaPlan(false)} />
       {sinPlan && <Boton texto="Ver planes y suscripción" icono="card-outline" onPress={() => router.push('/suscripcion')} />}
 
       <Paso numero={1} titulo="Foto de referencia" icono="images-outline" listo={!!(ref || base)}>

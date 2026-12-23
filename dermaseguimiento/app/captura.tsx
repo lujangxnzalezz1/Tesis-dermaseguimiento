@@ -71,7 +71,7 @@ export default function CapturaScreen() {
 
   const verificar = async (uri: string) => {
     setVerificando(true);
-    setResultado(null);
+    setResultado(null); setError(null);
     const fd = new FormData();
     if (Platform.OS === 'web') {
       const blob = await (await fetch(uri)).blob();
@@ -82,12 +82,12 @@ export default function CapturaScreen() {
     if (pacienteId && destino === 'nueva') fd.append('paciente_id', pacienteId);
     const r = await api('/verificar-captura', { method: 'POST', multipart: fd });
     setVerificando(false);
-    if (!r.ok) return setError(mensaje(r, 'No pudimos revisar la foto. Podés repetirla o usarla igual.'));
+    if (!r.ok) return setError(mensaje(r, 'No pudimos revisar la foto. Revisala de nuevo o repetila.'));
     setResultado(r.data);
   };
 
   const usar = () => {
-    if (!foto) return;
+    if (!foto || !resultado?.apta) return;
     dejarFoto(String(pacienteId), destino, { uri: foto, nombre: 'captura.jpg', tipo: 'image/jpeg' });
     router.back();
   };
@@ -169,16 +169,19 @@ export default function CapturaScreen() {
             ))}
           </>
         )}
-        {resultado?.apta || error ? (
+        {/* Solo se puede usar una foto que pasó los controles: si no sirve o no se pudo revisar, hay que repetirla */}
+        {resultado?.apta ? (
           <>
             <Boton texto="Usar esta foto" icono="checkmark" estilo={{ marginTop: 16 }} onPress={usar} />
             <Boton texto="Repetir la foto" icono="refresh" variante="secundario" estilo={{ marginTop: 8 }} onPress={repetir} />
           </>
-        ) : resultado ? (
+        ) : error ? (
           <>
-            <Boton texto="Repetir la foto" icono="refresh" estilo={{ marginTop: 16 }} onPress={repetir} />
-            <Boton texto="Usarla de todos modos" icono="alert-circle-outline" variante="texto" onPress={usar} />
+            <Boton texto="Revisar de nuevo" icono="refresh" estilo={{ marginTop: 16 }} onPress={() => verificar(foto)} />
+            <Boton texto="Repetir la foto" icono="camera" variante="secundario" estilo={{ marginTop: 8 }} onPress={repetir} />
           </>
+        ) : resultado ? (
+          <Boton texto="Repetir la foto" icono="refresh" estilo={{ marginTop: 16 }} onPress={repetir} />
         ) : null}
       </ScrollView>
     );

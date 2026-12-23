@@ -1,8 +1,9 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { obtenerToken } from '../lib/auth';
 import { Ionicons } from '@expo/vector-icons';
 import { ActivityIndicator, Platform, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { Aparecer, Aviso, Boton, BotonIcono, BannerMinimizado, Campo, Casilla, COLOR, Confirmar, Iniciales, Pantalla, Pildora, Puntito, SOMBRA, Subtitulo, Tarjeta, Titulo, FUENTE, Toast } from '../components/ui';
+import { Aparecer, Aviso, Boton, BotonIcono, BannerMinimizado, Campo, Casilla, COLOR, Confirmar, Iniciales, Pantalla, Pildora, Puntito, SOMBRA, Subtitulo, Tarjeta, Titulo, FUENTE, HojaPlan, Toast } from '../components/ui';
 import { api, cerrarSesion, mensaje } from '../lib/api';
 import { vincularUsuarioPush } from '../lib/push';
 import { useMoraMinimizado } from '../lib/mora';
@@ -19,6 +20,8 @@ const apellidoDe = (completo?: string) => {
 
 // Días antes del vencimiento en que aparece el banner (igual que el primer aviso del temporizador: 7, 3 y 1 día)
 const DIAS_BANNER = 7;
+// Sesiones en las que ya se mostró la hoja del plan gratuito (una vez por inicio de sesión)
+const hojaPlanVista = new Set<string>();
 
 /** Banner de vencimiento del plan: llamativo, arriba de todo, con acción directa y botón para cerrarlo. */
 function BannerVencimiento({ titulo, detalle, alCerrar }: { titulo: string; detalle: string; alCerrar?: () => void }) {
@@ -275,6 +278,11 @@ export default function PacientesScreen() {
 
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
   const vencida = susc && !susc.funciones_avanzadas;
+  // Con el plan gratuito, la hoja con los planes se muestra una sola vez por sesión al entrar
+  const [hojaPlan, setHojaPlan] = useState(false);
+  useEffect(() => {
+    if (vencida && susc?.plan.periodicidad === 'gratuito' && !hojaPlanVista.has(obtenerToken() ?? '')) setHojaPlan(true);
+  }, [vencida, susc?.plan.periodicidad]);
 
   // Búsqueda mientras se escribe: espera a que la persona deje de tipear un momento y, si borra el texto, vuelve a la lista completa
   const primeraBusqueda = useRef(true);
@@ -391,7 +399,9 @@ export default function PacientesScreen() {
       </TouchableOpacity>
       </Aparecer>
       )}
-      {vencida && susc?.plan.periodicidad === 'gratuito' && <Aviso tipo="aviso" texto="Tu plan no incluye el procesamiento de imágenes. Podés seguir consultando a tus pacientes; para procesar fotos, renová o elegí un plan Premium." />}
+      <HojaPlan visible={hojaPlan} titulo="Tu plan gratuito no incluye el análisis de fotos"
+        mensaje="Podés registrar pacientes y consultar su historial. Para analizar y comparar fotos, elegí un plan Premium."
+        onCerrar={() => { hojaPlanVista.add(obtenerToken() ?? ''); setHojaPlan(false); }} />
       {info && <Toast key={info} texto={info} />}
 
       {modo === 'lista' ? (
